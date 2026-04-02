@@ -1,5 +1,5 @@
 // API Service for FindItMate
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 // Token management
 const getToken = (): string | null => localStorage.getItem('token');
@@ -30,14 +30,26 @@ async function fetchAPI<T>(
             headers,
         });
 
-        const data = await response.json();
+        const responseText = await response.text();
+        let data: any = {};
+
+        if (responseText) {
+            try {
+                data = JSON.parse(responseText);
+            } catch {
+                data = { success: false, message: responseText };
+            }
+        }
 
         if (!response.ok) {
-            throw new Error(data.message || 'Something went wrong');
+            throw new Error(data.message || `Request failed (${response.status})`);
         }
 
         return data;
-    } catch (error) {
+    } catch (error: any) {
+        if (error?.name === 'TypeError' || error?.message?.includes('Failed to fetch')) {
+            throw new Error('Unable to connect to API server. Check backend status and Vite proxy target.');
+        }
         console.error('API Error:', error);
         throw error;
     }
@@ -163,7 +175,7 @@ export const bookingsAPI = {
     create: (bookingData: {
         propertyId: string;
         checkIn: string;
-        checkOut?: string;
+        checkOut: string;
         guests: number;
         guestName?: string;
         guestEmail?: string;
@@ -185,6 +197,21 @@ export const bookingsAPI = {
 
     getAvailability: (propertyId: string) =>
         fetchAPI<{ start: string; end: string }[]>(`/bookings/availability/${propertyId}`),
+
+    check: (data: { propertyId: string; checkIn: string; checkOut: string }) =>
+        fetchAPI<{
+            canBook: boolean;
+            paymentSchedule: {
+                depositAmount: number;
+                monthlyRent: number;
+                dueNow: number;
+                dueAtLeaseStart: number;
+                startsToday: boolean;
+            };
+        }>('/bookings/check', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        }),
 };
 
 // Reviews API
@@ -233,6 +260,11 @@ export const notificationsAPI = {
 
     markAllAsRead: () =>
         fetchAPI('/notifications/read-all', { method: 'PUT' }),
+};
+
+// Payments API
+export const paymentsAPI = {
+    getMine: () => fetchAPI<any[]>('/payments/me'),
 };
 
 // Subscriptions API
@@ -462,6 +494,7 @@ export default {
     reviews: reviewsAPI,
     messages: messagesAPI,
     notifications: notificationsAPI,
+    payments: paymentsAPI,
     subscriptions: subscriptionsAPI,
     favorites: favoritesAPI,
     tours: toursAPI,

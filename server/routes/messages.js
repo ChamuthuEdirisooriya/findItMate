@@ -38,7 +38,8 @@ router.get('/:id/messages', protect, async (req, res) => {
         }
 
         // Check if user is participant
-        if (!conversation.participants.includes(req.user._id)) {
+        const isParticipant = conversation.participants.some((participantId) => participantId.equals(req.user._id));
+        if (!isParticipant) {
             return res.status(403).json({ success: false, message: 'Not authorized' });
         }
 
@@ -51,6 +52,12 @@ router.get('/:id/messages', protect, async (req, res) => {
             { conversationId: req.params.id, senderId: { $ne: req.user._id }, isRead: false },
             { isRead: true }
         );
+
+        // Reset unread counter for current user after fetching messages.
+        const unreadCount = conversation.unreadCount || new Map();
+        unreadCount.set(req.user._id.toString(), 0);
+        conversation.unreadCount = unreadCount;
+        await conversation.save();
 
         res.json({
             success: true,
@@ -68,11 +75,22 @@ router.get('/:id/messages', protect, async (req, res) => {
 router.post('/', protect, async (req, res) => {
     try {
         const { conversationId, recipientId, propertyId, content } = req.body;
+        const trimmedContent = content?.trim();
+        if (!trimmedContent) {
+            return res.status(400).json({ success: false, message: 'Message content is required' });
+        }
 
         let conversation;
 
         if (conversationId) {
             conversation = await Conversation.findById(conversationId);
+            if (!conversation) {
+                return res.status(404).json({ success: false, message: 'Conversation not found' });
+            }
+            const isParticipant = conversation.participants.some((participantId) => participantId.equals(req.user._id));
+            if (!isParticipant) {
+                return res.status(403).json({ success: false, message: 'Not authorized for this conversation' });
+            }
         } else if (recipientId) {
             // Find or create conversation
             conversation = await Conversation.findOne({
@@ -82,6 +100,12 @@ router.post('/', protect, async (req, res) => {
             if (!conversation) {
                 const User = require('../models/User');
                 const recipient = await User.findById(recipientId);
+                if (!recipient) {
+                    return res.status(404).json({ success: false, message: 'Recipient not found' });
+                }
+                if (recipient._id.equals(req.user._id)) {
+                    return res.status(400).json({ success: false, message: 'Cannot message yourself' });
+                }
 
                 conversation = await Conversation.create({
                     participants: [req.user._id, recipientId],
@@ -100,7 +124,7 @@ router.post('/', protect, async (req, res) => {
             conversationId: conversation._id,
             senderId: req.user._id,
             senderName: req.user.name,
-            content,
+            content: trimmedContent,
             role: req.user.userType
         });
 

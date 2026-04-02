@@ -30,7 +30,6 @@ type ModalView =
   'student-login' |
   'landlord-login' |
   'student-signup' |
-  'landlord-signup' |
   'landlord-signup';
 interface LoginModalProps {
   isOpen: boolean;
@@ -66,7 +65,6 @@ export function LoginModal({
   const [studentSignupName, setStudentSignupName] = useState('');
   const [studentSignupEmail, setStudentSignupEmail] = useState('');
   const [studentSignupPhone, setStudentSignupPhone] = useState('');
-  const [studentSignupNIC, setStudentSignupNIC] = useState('');
   const [studentSignupPassword, setStudentSignupPassword] = useState('');
   const [studentSignupConfirmPassword, setStudentSignupConfirmPassword] =
     useState('');
@@ -134,8 +132,14 @@ export function LoginModal({
     try {
       const response = await authAPI.login({ email: studentLoginEmail, password: studentLoginPassword });
       if (response.success && response.data) {
-        setAuthToken(response.data.token);
         const userData = response.data.user;
+        if (userData.userType !== 'student') {
+          setFormErrors(['This account is not registered as a student. Please use landlord login.']);
+          setInvalidFields({ email: true, password: true });
+          triggerShake();
+          return;
+        }
+        setAuthToken(response.data.token);
         onLogin({
           id: userData._id,
           name: userData.name,
@@ -181,8 +185,14 @@ export function LoginModal({
     try {
       const response = await authAPI.login({ email: landlordLoginEmail, password: landlordLoginPassword });
       if (response.success && response.data) {
-        setAuthToken(response.data.token);
         const userData = response.data.user;
+        if (userData.userType !== 'landlord') {
+          setFormErrors(['This account is not registered as a landlord. Please use student login.']);
+          setInvalidFields({ email: true, password: true });
+          triggerShake();
+          return;
+        }
+        setAuthToken(response.data.token);
         onLogin({
           id: userData._id,
           name: userData.name,
@@ -225,13 +235,6 @@ export function LoginModal({
       errors.push('Please enter a valid Sri Lankan phone number');
       invalid.phone = true;
     }
-    if (!studentSignupNIC) {
-      errors.push('NIC number is required');
-      invalid.nic = true;
-    } else if (!validateNIC(studentSignupNIC)) {
-      errors.push('Please enter a valid NIC number');
-      invalid.nic = true;
-    }
     if (!studentSignupPassword) {
       errors.push('Password is required');
       invalid.password = true;
@@ -256,7 +259,6 @@ export function LoginModal({
         password: studentSignupPassword,
         name: studentSignupName,
         phone: studentSignupPhone,
-        nic: studentSignupNIC,
         userType: 'student'
       });
       if (response.success && response.data) {
@@ -798,36 +800,19 @@ export function LoginModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-[#3E2723] mb-2">
-                    Phone Number <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <Phone className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#795548]" />
-                    <input
-                      type="tel"
-                      value={studentSignupPhone}
-                      onChange={(e) => setStudentSignupPhone(e.target.value)}
-                      placeholder="+94 77..."
-                      className={getInputClass('phone')} />
+              <div>
+                <label className="block text-sm font-medium text-[#3E2723] mb-2">
+                  Phone Number <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <Phone className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#795548]" />
+                  <input
+                    type="tel"
+                    value={studentSignupPhone}
+                    onChange={(e) => setStudentSignupPhone(e.target.value)}
+                    placeholder="+94 77..."
+                    className={getInputClass('phone')} />
 
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-[#3E2723] mb-2">
-                    NIC Number <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <CreditCard className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#795548]" />
-                    <input
-                      type="text"
-                      value={studentSignupNIC}
-                      onChange={(e) => setStudentSignupNIC(e.target.value)}
-                      placeholder="199012345678"
-                      className={getInputClass('nic')} />
-
-                  </div>
                 </div>
               </div>
 

@@ -82,7 +82,7 @@ export function ViewPropertyModal({
                 <div className="text-3xl font-bold text-white">
                   ${data.price}
                 </div>
-                <div className="text-sm text-gray-400">per night</div>
+                <div className="text-sm text-gray-400">per month</div>
               </div>
             </div>
           </div>

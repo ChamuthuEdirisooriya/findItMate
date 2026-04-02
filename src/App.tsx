@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Header } from './components/Header';
 import { HomePage } from './pages/HomePage';
 import { RoomsPage } from './pages/RoomsPage';
@@ -13,6 +13,7 @@ import { StudentSettingsPage } from './pages/StudentSettingsPage';
 import { StudentVerificationPage } from './pages/StudentVerificationPage';
 import { AdminLoginPage } from './pages/AdminLoginPage';
 import { AdminDashboardPage } from './pages/AdminDashboardPage';
+import { VerifyEmailPage } from './pages/VerifyEmailPage';
 
 import { Chatbot } from './components/Chatbot';
 import { LoginModal } from './components/LoginModal';
@@ -25,22 +26,119 @@ import { Room, Page, User, Review } from './types';
 import { MessageCircle, X } from 'lucide-react';
 import { Footer } from './components/Footer';
 import { favoritesAPI } from './services/api';
-import { propertiesAPI, messagesAPI, reviewsAPI } from './services/api';
+import { clearAuthToken, getAuthToken, propertiesAPI, reviewsAPI, usersAPI } from './services/api';
 import { ContactLandlordModal } from './components/ContactLandlordModal';
+import { getImageUrl } from './utils/image';
 // Mock Data
 
+const ROOM_PATH_PREFIX = '/rooms/';
+
+const getRouteStateFromLocation = (): { page: Page; roomId?: string } => {
+  const pathname = window.location.pathname;
+
+  if (pathname === '/verify') return { page: 'verify-email' };
+  if (pathname === '/rooms') return { page: 'rooms' };
+  if (pathname.startsWith(ROOM_PATH_PREFIX)) {
+    const roomId = pathname.slice(ROOM_PATH_PREFIX.length);
+    if (roomId) return { page: 'room-detail', roomId };
+  }
+  if (pathname === '/booking') return { page: 'booking' };
+  if (pathname === '/tour-planner') return { page: 'tour-planner' };
+  if (pathname === '/landlord/dashboard') return { page: 'landlord-dashboard' };
+  if (pathname === '/landlord/verification') return { page: 'landlord-verification' };
+  if (pathname === '/landlord/settings') return { page: 'landlord-settings' };
+  if (pathname === '/student/dashboard') return { page: 'student-dashboard' };
+  if (pathname === '/student/verification') return { page: 'student-verification' };
+  if (pathname === '/student/settings') return { page: 'student-settings' };
+  if (pathname === '/admin/login') return { page: 'admin-login' };
+  if (pathname === '/admin/dashboard') return { page: 'admin-dashboard' };
+  if (pathname === '/notifications') return { page: 'notifications' };
+
+  return { page: 'home' };
+};
+
+const getPathForRoute = (page: Page, roomId?: string): string => {
+  if (page === 'verify-email') return `/verify${window.location.search || ''}`;
+  if (page === 'rooms') return '/rooms';
+  if (page === 'room-detail' && roomId) return `${ROOM_PATH_PREFIX}${roomId}`;
+  if (page === 'booking') return '/booking';
+  if (page === 'tour-planner') return '/tour-planner';
+  if (page === 'landlord-dashboard') return '/landlord/dashboard';
+  if (page === 'landlord-verification') return '/landlord/verification';
+  if (page === 'landlord-settings') return '/landlord/settings';
+  if (page === 'student-dashboard') return '/student/dashboard';
+  if (page === 'student-verification') return '/student/verification';
+  if (page === 'student-settings') return '/student/settings';
+  if (page === 'admin-login') return '/admin/login';
+  if (page === 'admin-dashboard') return '/admin/dashboard';
+  if (page === 'notifications') return '/notifications';
+  return '/';
+};
+
+const getFallbackPageForUser = (user: User | null): Page => {
+  if (!user) return 'home';
+
+  if (user.verificationStatus === 'unverified') {
+    return user.type === 'landlord' ? 'landlord-verification' : 'student-verification';
+  }
+
+  if (user.type === 'landlord') return 'landlord-dashboard';
+  if (user.type === 'student') return 'student-dashboard';
+  if (user.type === 'admin') return 'admin-dashboard';
+  return 'home';
+};
+
+const pageMatchesUserRole = (page: Page, user: User | null): boolean => {
+  const authOnlyPages: Page[] = [
+    'landlord-dashboard',
+    'landlord-verification',
+    'landlord-settings',
+    'student-dashboard',
+    'student-verification',
+    'student-settings',
+    'admin-dashboard',
+    'notifications'
+  ];
+
+  if (!user) {
+    return !authOnlyPages.includes(page);
+  }
+
+  if (page === 'landlord-dashboard' || page === 'landlord-verification' || page === 'landlord-settings') {
+    return user.type === 'landlord';
+  }
+
+  if (page === 'student-dashboard' || page === 'student-verification' || page === 'student-settings') {
+    return user.type === 'student';
+  }
+
+  if (page === 'admin-dashboard') {
+    return user.type === 'admin';
+  }
+
+  if (page === 'notifications') {
+    return user.type === 'student' || user.type === 'landlord' || user.type === 'admin';
+  }
+
+  return true;
+};
 
 // Helper to map API property to Room type
 const mapPropertyToRoom = (property: any): Room => ({
   id: property._id,
-  landlordId: property.landlordId?._id || property.landlordId || 'landlord-1',
+  landlordId:
+    property.landlordId?.userId?._id ||
+    property.landlordId?.userId ||
+    property.landlordId?._id ||
+    property.landlordId ||
+    'landlord-1',
   name: property.title,
   price: property.rent,
   description: property.description,
-  image: property.images?.[0]?.url || property.images?.[0] || '/uploads/default-property.png',
-  images: property.images?.map((img: any) => img.url || img) || [],
+  image: getImageUrl(property.images?.[0]?.url || property.images?.[0] || '/uploads/default-property.png'),
+  images: property.images?.map((img: any) => getImageUrl(img.url || img)) || [],
   amenities: property.amenities || [],
-  rating: property.rating || 4.5,
+  rating: Number(property.rating ?? 0),
   capacity: property.capacity || 1,
   type: property.type || 'standard',
   estimatedBudget: property.estimatedBudget || property.rent,
@@ -71,12 +169,27 @@ export function App() {
   const [user, setUser] = useState<User | null>(null);
   // Properties from API
   const [rooms, setRooms] = useState<Room[]>([]);
+  const hasHydratedRouteRef = useRef(false);
+  const isHandlingPopStateRef = useRef(false);
+  const lastHistoryStateRef = useRef<string>('');
 
 
   // Fetch properties from API on mount
   useEffect(() => {
-    const fetchProperties = async () => {
+    const initialRoute = getRouteStateFromLocation();
+    if (initialRoute.roomId) {
+      setSelectedRoomId(initialRoute.roomId);
+    }
+    setCurrentPage(initialRoute.page);
+    hasHydratedRouteRef.current = true;
+    lastHistoryStateRef.current = `${initialRoute.page}:${initialRoute.roomId || ''}`;
+    window.history.replaceState(
+      { page: initialRoute.page, roomId: initialRoute.roomId },
+      '',
+      getPathForRoute(initialRoute.page, initialRoute.roomId)
+    );
 
+    const fetchProperties = async () => {
       try {
         const response = await propertiesAPI.getAll();
         if (response.success && response.data) {
@@ -85,17 +198,85 @@ export function App() {
         }
       } catch (error) {
         console.error('Failed to fetch properties:', error);
-      } finally {
-
       }
     };
-    fetchProperties();
 
-    // Check for verification link
-    if (window.location.pathname === '/verify') {
-      setCurrentPage('verify-email');
-    }
+    const hydrateSession = async () => {
+      const token = getAuthToken();
+      if (!token) return;
+
+      try {
+        const response = await usersAPI.getMe();
+        if (!response.success || !response.data?.user) return;
+
+        const me = response.data.user;
+        const restoredUser: User = {
+          id: me._id,
+          name: me.name,
+          email: me.email,
+          type: me.userType,
+          isVerified: me.verificationStatus === 'verified',
+          verificationStatus: me.verificationStatus
+        };
+        setUser(restoredUser);
+
+        setCurrentPage((prev) => {
+          const fallbackPage = getFallbackPageForUser(restoredUser);
+          if (prev !== 'home') {
+            return pageMatchesUserRole(prev, restoredUser) ? prev : fallbackPage;
+          }
+          return fallbackPage;
+        });
+      } catch (error) {
+        console.error('Failed to restore session:', error);
+        clearAuthToken();
+        setUser(null);
+      }
+    };
+
+    fetchProperties();
+    hydrateSession();
   }, []);
+
+  useEffect(() => {
+    const handlePopState = (event: PopStateEvent) => {
+      const state = event.state as { page?: Page; roomId?: string } | null;
+      const route = state?.page ? { page: state.page, roomId: state.roomId } : getRouteStateFromLocation();
+      isHandlingPopStateRef.current = true;
+      setSelectedRoomId(route.roomId);
+      setCurrentPage(route.page);
+      lastHistoryStateRef.current = `${route.page}:${route.roomId || ''}`;
+      window.scrollTo(0, 0);
+      setTimeout(() => {
+        isHandlingPopStateRef.current = false;
+      }, 0);
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
+
+  useEffect(() => {
+    if (!hasHydratedRouteRef.current || isHandlingPopStateRef.current) return;
+
+    const key = `${currentPage}:${selectedRoomId || ''}`;
+    if (lastHistoryStateRef.current === key) return;
+
+    lastHistoryStateRef.current = key;
+    window.history.pushState(
+      { page: currentPage, roomId: selectedRoomId },
+      '',
+      getPathForRoute(currentPage, selectedRoomId)
+    );
+  }, [currentPage, selectedRoomId]);
+
+  // Keep route/page aligned with authenticated role and avoid blank-page dead ends.
+  useEffect(() => {
+    if (pageMatchesUserRole(currentPage, user)) return;
+
+    setCurrentPage(getFallbackPageForUser(user));
+    window.scrollTo(0, 0);
+  }, [currentPage, user]);
   // Reviews State - fetch from database
   const [reviews, setReviews] = useState<Review[]>([]);
 
@@ -369,16 +550,6 @@ export function App() {
     }
   };
 
-  const handleSendContactMessage = async (message: string) => {
-    if (!contactModalData || !user) return;
-
-    // Check if conversation exists or create new one
-    await messagesAPI.send({
-      recipientId: contactModalData.landlordId,
-      content: message
-    });
-  };
-
   const handleAdminLogin = (adminUser: User) => {
     // adminUser has already been verified as admin from the database by AdminLoginPage
     setUser(adminUser);
@@ -387,6 +558,7 @@ export function App() {
     window.scrollTo(0, 0);
   };
   const handleLogout = () => {
+    clearAuthToken();
     setUser(null);
     setCurrentPage('home');
     window.scrollTo(0, 0);
@@ -395,8 +567,8 @@ export function App() {
     if (user) {
       setUser({
         ...user,
-        isVerified: true,
-        verificationStatus: 'verified'
+        isVerified: false,
+        verificationStatus: 'pending'
       });
       setCurrentPage('landlord-dashboard');
       window.scrollTo(0, 0);
@@ -406,8 +578,8 @@ export function App() {
     if (user) {
       setUser({
         ...user,
-        isVerified: true,
-        verificationStatus: 'verified'
+        isVerified: false,
+        verificationStatus: 'pending'
       });
       setCurrentPage('student-dashboard');
       window.scrollTo(0, 0);
@@ -470,6 +642,14 @@ export function App() {
   }
   if (currentPage === 'admin-dashboard' && user?.type === 'admin') {
     return <AdminDashboardPage user={user} onLogout={handleLogout} />;
+  }
+  if (currentPage === 'verify-email') {
+    return (
+      <VerifyEmailPage
+        onNavigate={(page) => handleNavigate(page as Page)}
+        onLoginSuccess={setUser}
+      />
+    );
   }
   return (
     <div className="min-h-screen bg-[#F5F5F5] font-sans text-gray-900">
@@ -544,7 +724,7 @@ export function App() {
 
         }
 
-        {currentPage === 'landlord-dashboard' && user &&
+        {currentPage === 'landlord-dashboard' && user?.type === 'landlord' &&
           <LandlordDashboardPage
             user={user}
             isVerified={!!user.isVerified}
@@ -555,7 +735,7 @@ export function App() {
 
         }
 
-        {currentPage === 'landlord-verification' &&
+        {currentPage === 'landlord-verification' && user?.type === 'landlord' &&
           <LandlordVerificationPage
             onBack={() => {
               handleLogout();
@@ -564,7 +744,7 @@ export function App() {
 
         }
 
-        {currentPage === 'landlord-settings' && user &&
+        {currentPage === 'landlord-settings' && user?.type === 'landlord' &&
           <LandlordSettingsPage
             user={user}
             onBack={handleBackFromSettings}
@@ -575,7 +755,7 @@ export function App() {
 
         }
 
-        {currentPage === 'student-dashboard' && user &&
+        {currentPage === 'student-dashboard' && user?.type === 'student' &&
           <StudentDashboardPage
             user={user}
             onNavigate={(page) => handleNavigate(page as Page)}
@@ -584,7 +764,7 @@ export function App() {
 
         }
 
-        {currentPage === 'student-settings' && user &&
+        {currentPage === 'student-settings' && user?.type === 'student' &&
           <StudentSettingsPage
             user={user}
             onBack={handleBackFromSettings}
@@ -595,7 +775,7 @@ export function App() {
 
         }
 
-        {currentPage === 'student-verification' &&
+        {currentPage === 'student-verification' && user?.type === 'student' &&
           <StudentVerificationPage
             onBack={() => {
               setCurrentPage('student-dashboard');
@@ -605,7 +785,7 @@ export function App() {
 
         }
 
-        {currentPage === 'notifications' &&
+        {currentPage === 'notifications' && user &&
           <NotificationCenter
 
             onBack={handleBackFromSettings} />
@@ -689,7 +869,6 @@ export function App() {
         propertyId={contactModalData?.propertyId || ''}
         propertyName={contactModalData?.propertyName || ''}
         landlordId={contactModalData?.landlordId || ''}
-        onSend={handleSendContactMessage}
       />
       <CommandPalette
         isOpen={isCommandPaletteOpen}

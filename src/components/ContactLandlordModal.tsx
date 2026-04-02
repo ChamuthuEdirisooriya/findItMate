@@ -9,7 +9,6 @@ interface ContactLandlordModalProps {
     propertyName: string;
     landlordId: string;
     landlordName?: string;
-    onSend?: (message: string) => Promise<void>; // Optional callback for legacy support
 }
 
 export function ContactLandlordModal({
@@ -18,8 +17,7 @@ export function ContactLandlordModal({
     propertyId,
     propertyName,
     landlordId,
-    landlordName = 'Landlord',
-    onSend
+    landlordName = 'Landlord'
 }: ContactLandlordModalProps) {
     const [message, setMessage] = useState('');
     const [subject, setSubject] = useState('');
@@ -60,10 +58,6 @@ export function ContactLandlordModal({
 
             if (response.success) {
                 setSuccess(true);
-                // Also call the legacy callback if provided
-                if (onSend) {
-                    await onSend(message);
-                }
                 setTimeout(() => {
                     setMessage('');
                     setSubject('');

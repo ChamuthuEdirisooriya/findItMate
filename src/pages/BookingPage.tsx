@@ -3,6 +3,7 @@ import { BookingForm } from '../components/BookingForm';
 import { Room, BookingDetails, User } from '../types';
 import { ArrowLeft, CheckCircle, AlertCircle } from 'lucide-react';
 import { bookingsAPI } from '../services/api';
+import { getImageUrl } from '../utils/image';
 interface BookingPageProps {
   room: Room;
   initialDates?: { checkIn: string; checkOut: string };
@@ -18,6 +19,7 @@ export function BookingPage({
   user
 }: BookingPageProps) {
   const [isConfirmed, setIsConfirmed] = useState(false);
+  const [confirmedDetails, setConfirmedDetails] = useState<BookingDetails | null>(null);
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -35,10 +37,8 @@ export function BookingPage({
       });
 
       if (response.success) {
+        setConfirmedDetails(details);
         setIsConfirmed(true);
-        setTimeout(() => {
-          onConfirm(details);
-        }, 2000);
       } else {
         setError(response.message || 'Failed to create booking');
       }
@@ -56,15 +56,17 @@ export function BookingPage({
           <CheckCircle className="h-10 w-10 text-green-600" />
         </div>
         <h2 className="text-2xl font-bold text-[#3E2723] mb-2">
-          Booking Confirmed!
+          Booking Submitted!
         </h2>
         <p className="text-gray-600 mb-6">
-          Thank you for choosing Luxe Haven. We've sent a confirmation email
-          with all the details.
+          Your booking request has been sent successfully. We will notify you once the landlord responds.
         </p>
-        <div className="animate-pulse text-[#795548] text-sm font-medium">
-          Redirecting to home...
-        </div>
+        <button
+          onClick={() => confirmedDetails && onConfirm(confirmedDetails)}
+          className="w-full py-3 bg-[#3E2723] text-white rounded-xl font-medium hover:bg-[#2D1B18] transition-colors"
+        >
+          Continue
+        </button>
       </div>
     </div>;
   }
@@ -83,7 +85,7 @@ export function BookingPage({
             </h3>
 
             <div className="flex gap-4 mb-4">
-              <img src={room.image} alt={room.name} className="w-20 h-20 object-cover rounded-md" />
+              <img src={getImageUrl(room.image)} alt={room.name} className="w-20 h-20 object-cover rounded-md" />
               <div>
                 <h4 className="font-bold text-gray-800">{room.name}</h4>
                 <p className="text-sm text-gray-500">{room.type}</p>
@@ -92,7 +94,7 @@ export function BookingPage({
 
             <div className="space-y-3 text-sm text-gray-600 mb-6">
               <div className="flex justify-between">
-                <span>Price per night</span>
+                <span>Price per month</span>
                 <span className="font-medium">LKR {room.price.toLocaleString()}</span>
               </div>
               <div className="flex justify-between">
@@ -100,7 +102,7 @@ export function BookingPage({
                 <span className="font-medium">LKR {Math.round(room.price * 0.1).toLocaleString()}</span>
               </div>
               <div className="border-t pt-3 flex justify-between text-base font-bold text-[#3E2723]">
-                <span>Total / Night</span>
+                <span>Total / Month</span>
                 <span>LKR {Math.round(room.price * 1.1).toLocaleString()}</span>
               </div>
             </div>
@@ -109,7 +111,7 @@ export function BookingPage({
               <p>
                 <strong>Cancellation Policy:</strong> Free cancellation until
                 24 hours before check-in. Late cancellations are subject to a
-                one-night fee.
+                one-month fee.
               </p>
             </div>
           </div>
@@ -119,9 +121,9 @@ export function BookingPage({
         <div className="lg:col-span-2">
           {error && (
             <div className="bg-red-50 border-l-4 border-red-500 p-4 mb-6 rounded-r-md shadow-sm">
-              <div className="flex items-center">
+              <div className="flex items-start">
                 <AlertCircle className="h-5 w-5 text-red-500 mr-2" />
-                <p className="text-red-700 font-medium">{error}</p>
+                <p className="min-w-0 flex-1 whitespace-normal break-words text-red-700 font-medium">{error}</p>
               </div>
             </div>
           )}

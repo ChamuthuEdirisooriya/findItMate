@@ -102,6 +102,50 @@ export function EditPropertyModal({
   const [isMapExpanded, setIsMapExpanded] = useState(false);
   const [mapSearchQuery, setMapSearchQuery] = useState('');
   const [isSearching, setIsSearching] = useState(false);
+  const amenityOptions = Array.from(
+    new Set([
+      ...formData.amenities,
+      'WiFi',
+      'AC',
+      'Hot Water',
+      'Attached Bath',
+      'Ceiling Fan',
+      'Balcony',
+      'Wardrobe',
+      'Study Desk',
+      'Bookshelf',
+      'Bed Frame',
+      'Mattress',
+      'Chair',
+      'Table',
+      'Sofa',
+      'Curtains',
+      'Mirror',
+      'Shoe Rack',
+      'Kitchen Access',
+      'Meals Included',
+      'Fridge',
+      'Microwave',
+      'Water Dispenser',
+      'Dining Area',
+      'CCTV',
+      '24/7 Security Guard',
+      'Fire Extinguisher',
+      'Smoke Detector',
+      'First Aid Kit',
+      'Emergency Exit',
+      'Gated Compound',
+      'Female-Only Floor',
+      'Laundry',
+      'Parking',
+      'Gym',
+      'Study Area',
+      'Common Room',
+      'Garden',
+      'Rooftop Access',
+      'Elevator'
+    ])
+  );
   useEffect(() => {
     if (property) {
       setFormData({
@@ -558,12 +602,8 @@ export function EditPropertyModal({
               <label className="text-sm font-medium text-[#5D4037]">
                 Amenities
               </label>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  'WiFi', 'Air Conditioning', 'Parking', 'Laundry',
-                  'Kitchen', 'Study Room', 'Security', 'Gym',
-                  'Swimming Pool', 'Backup Power'
-                ].map((amenity) => (
+              <div className="grid grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                {amenityOptions.map((amenity) => (
                   <label key={amenity} className="flex items-center gap-2 p-2 bg-white border border-[#D7CCC8] rounded-lg cursor-pointer hover:bg-[#FAF9F6] transition-colors">
                     <input
                       type="checkbox"

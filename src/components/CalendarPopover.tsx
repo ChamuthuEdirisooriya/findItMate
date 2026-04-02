@@ -11,6 +11,7 @@ interface CalendarPopoverProps {
   label?: string;
   placeholder?: string;
   minDate?: string;
+  disabledDates?: string[]; // YYYY-MM-DD
   className?: string;
 }
 export function CalendarPopover({
@@ -19,6 +20,7 @@ export function CalendarPopover({
   label,
   placeholder = 'Select date',
   minDate,
+  disabledDates = [],
   className = ''
 }: CalendarPopoverProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -101,6 +103,12 @@ export function CalendarPopover({
       new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1)
     );
   };
+  const handleMonthChange = (month: number) => {
+    setCurrentDate(new Date(currentDate.getFullYear(), month, 1));
+  };
+  const handleYearChange = (year: number) => {
+    setCurrentDate(new Date(year, currentDate.getMonth(), 1));
+  };
   const handleDateClick = (day: number) => {
     const selectedDate = new Date(
       currentDate.getFullYear(),
@@ -111,6 +119,12 @@ export function CalendarPopover({
     const adjustedDate = new Date(selectedDate.getTime() - offset * 60 * 1000);
     onChange(adjustedDate.toISOString().split('T')[0]);
     setIsOpen(false);
+  };
+  const formatDateOnly = (date: Date) => {
+    const year = date.getFullYear();
+    const month = String(date.getMonth() + 1).padStart(2, '0');
+    const day = String(date.getDate()).padStart(2, '0');
+    return `${year}-${month}-${day}`;
   };
   const renderCalendarDays = () => {
     const year = currentDate.getFullYear();
@@ -123,6 +137,7 @@ export function CalendarPopover({
     }
     const today = new Date();
     const selected = value ? new Date(value) : null;
+    const disabledDateSet = new Set(disabledDates);
     for (let day = 1; day <= daysCount; day++) {
       const dateToCheck = new Date(year, month, day);
       const isToday =
@@ -143,6 +158,9 @@ export function CalendarPopover({
         {
           isDisabled = true;
         }
+      }
+      if (!isDisabled && disabledDateSet.has(formatDateOnly(dateToCheck))) {
+        isDisabled = true;
       }
       days.push(
         <button
@@ -179,6 +197,8 @@ export function CalendarPopover({
   'October',
   'November',
   'December'];
+  const currentYear = new Date().getFullYear();
+  const yearOptions = Array.from({ length: 131 }, (_, i) => currentYear - 100 + i);
 
   const dropdown =
   isOpen && dropdownPos ?
@@ -194,7 +214,7 @@ export function CalendarPopover({
       }}>
 
             {/* Header */}
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center justify-between mb-4 gap-2">
               <button
           onClick={(e) => {
             e.preventDefault();
@@ -204,9 +224,32 @@ export function CalendarPopover({
 
                 <ChevronLeft className="h-5 w-5" />
               </button>
-              <span className="font-bold text-[#3E2723]">
-                {monthNames[currentDate.getMonth()]} {currentDate.getFullYear()}
-              </span>
+              <div className="font-bold text-[#3E2723]">
+                <div className="flex items-center gap-2">
+                  <select
+                    value={currentDate.getMonth()}
+                    onChange={(e) => handleMonthChange(Number(e.target.value))}
+                    className="bg-[#F5F0E8] border border-[#E8E0D5] rounded-md px-2 py-1 text-sm text-[#3E2723] focus:outline-none"
+                  >
+                    {monthNames.map((month, idx) =>
+                      <option key={month} value={idx}>
+                        {month}
+                      </option>
+                    )}
+                  </select>
+                  <select
+                    value={currentDate.getFullYear()}
+                    onChange={(e) => handleYearChange(Number(e.target.value))}
+                    className="bg-[#F5F0E8] border border-[#E8E0D5] rounded-md px-2 py-1 text-sm text-[#3E2723] focus:outline-none"
+                  >
+                    {yearOptions.map((year) =>
+                      <option key={year} value={year}>
+                        {year}
+                      </option>
+                    )}
+                  </select>
+                </div>
+              </div>
               <button
           onClick={(e) => {
             e.preventDefault();

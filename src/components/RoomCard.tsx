@@ -98,9 +98,9 @@ export function RoomCard({
         <div className="flex items-center justify-between pt-4 border-t border-gray-100">
           <div>
             <span className="text-2xl font-bold text-[#3E2723]">
-              LKR {room.price}
+              LKR {Number(room.price || 0).toLocaleString()}
             </span>
-            <span className="text-gray-500 text-sm">/night</span>
+            <span className="text-gray-500 text-sm">/month</span>
             {room.estimatedBudget &&
               <div className="text-[#A1887F] text-xs mt-1">
                 Est. Budget: LKR {room.estimatedBudget.toLocaleString()}/=

@@ -18,6 +18,10 @@ router.post('/register', async (req, res) => {
     try {
         const { email, password, name, phone, nic, userType, university, businessName } = req.body;
 
+        if (!['student', 'landlord'].includes(userType)) {
+            return res.status(400).json({ success: false, message: 'Invalid user type for public registration' });
+        }
+
         // Check if user exists
         const existingUser = await User.findOne({ email: email.toLowerCase() });
         if (existingUser) {
@@ -62,12 +66,6 @@ router.post('/register', async (req, res) => {
                 userId: user._id,
                 businessName: businessName || '',
                 subscriptionId: subscription._id
-            });
-        } else if (userType === 'admin') {
-            await Admin.create({
-                userId: user._id,
-                role: 'moderator',
-                permissions: ['view_analytics']
             });
         }
 

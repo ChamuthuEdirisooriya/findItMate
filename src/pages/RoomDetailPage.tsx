@@ -1,8 +1,9 @@
 import DatePicker from 'react-datepicker';
 import "react-datepicker/dist/react-datepicker.css";
-import { bookingsAPI } from '../services/api';
-import { useState, useEffect, useCallback } from 'react';
+import { bookingsAPI, getAuthToken } from '../services/api';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Room } from '../types';
+import { getImageUrl } from '../utils/image';
 import {
   Wifi,
   Tv,
@@ -32,6 +33,57 @@ interface RoomDetailPageProps {
   onContact?: () => void;
 }
 
+const formatDateForApi = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const normalizeApiDate = (value: string | Date | undefined): string | null => {
+  if (!value) return null;
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().split('T')[0];
+};
+
+const parseDateOnlyToLocal = (dateOnly: string): Date | null => {
+  const parts = dateOnly.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((part) => Number.isNaN(part))) {
+    return null;
+  }
+
+  const [year, month, day] = parts;
+  const parsed = new Date(year, month - 1, day, 12, 0, 0, 0);
+  if (
+    parsed.getFullYear() !== year ||
+    parsed.getMonth() !== month - 1 ||
+    parsed.getDate() !== day
+  ) {
+    return null;
+  }
+
+  return parsed;
+};
+
+const expandDateRange = (startDateOnly: string, endDateOnly: string): Date[] => {
+  const start = parseDateOnlyToLocal(startDateOnly);
+  const end = parseDateOnlyToLocal(endDateOnly);
+
+  if (!start || !end || start > end) {
+    return [];
+  }
+
+  const dates: Date[] = [];
+  const cursor = new Date(start);
+  while (cursor <= end) {
+    dates.push(new Date(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  return dates;
+};
+
 export function RoomDetailPage({
   room,
   onBook,
@@ -44,7 +96,10 @@ export function RoomDetailPage({
 }: RoomDetailPageProps) {
   // Image Carousel State
   const [currentImageIndex, setCurrentImageIndex] = useState(0);
-  const images = room.images && room.images.length > 0 ? room.images : [room.image];
+  const images =
+    room.images && room.images.length > 0
+      ? room.images.map((img) => getImageUrl(img))
+      : [getImageUrl(room.image)];
 
   // Auto-swipe effect
   useEffect(() => {
@@ -67,32 +122,44 @@ export function RoomDetailPage({
   const [startDate, setStartDate] = useState<Date | null>(null);
   const [endDate, setEndDate] = useState<Date | null>(null);
   const [blockedDates, setBlockedDates] = useState<Date[]>([]);
-  const [isLoadingAvailability, setIsLoadingAvailability] = useState(false);
+  const [isCheckingBooking, setIsCheckingBooking] = useState(false);
+  const [bookingCheckError, setBookingCheckError] = useState<string | null>(null);
+  const blockedDateKeys = useMemo(
+    () => new Set(blockedDates.map((date) => formatDateForApi(date))),
+    [blockedDates]
+  );
 
   // Fetch availability
   useEffect(() => {
     const fetchAvailability = async () => {
-      setIsLoadingAvailability(true);
+      setBlockedDates([]);
       try {
         const response = await bookingsAPI.getAvailability(room.id);
         if (response.success && response.data) {
-          const blocked = response.data.flatMap(range => {
-            const start = new Date(range.start);
-            const end = new Date(range.end);
-            const dates = [];
-            let current = start;
-            while (current <= end) {
-              dates.push(new Date(current));
-              current.setDate(current.getDate() + 1);
+          const blocked = response.data.flatMap((range) => {
+            const start = normalizeApiDate(range.start);
+            const end = normalizeApiDate(range.end || range.start);
+
+            if (!start || !end) {
+              return [];
             }
-            return dates;
+
+            return expandDateRange(start, end);
           });
-          setBlockedDates(blocked);
+
+          const seen = new Set<string>();
+          const uniqueDates = blocked.filter((date) => {
+            const key = formatDateForApi(date);
+            if (seen.has(key)) {
+              return false;
+            }
+            seen.add(key);
+            return true;
+          });
+          setBlockedDates(uniqueDates);
         }
       } catch (error) {
         console.error('Failed to fetch availability:', error);
-      } finally {
-        setIsLoadingAvailability(false);
       }
     };
     fetchAvailability();
@@ -100,27 +167,52 @@ export function RoomDetailPage({
 
   const onChange = (dates: [Date | null, Date | null]) => {
     const [start, end] = dates;
+    setBookingCheckError(null);
     setStartDate(start);
     setEndDate(end);
   };
 
-  const handleBookClick = () => {
-    if (startDate && endDate) {
-      onBook(room.id, {
-        checkIn: startDate.toISOString().split('T')[0],
-        checkOut: endDate.toISOString().split('T')[0]
-      });
-    } else {
+  const handleBookClick = async () => {
+    if (!startDate || !endDate) {
       onBook(room.id);
+      return;
+    }
+
+    const selectedDates = {
+      checkIn: formatDateForApi(startDate),
+      checkOut: formatDateForApi(endDate)
+    };
+
+    setBookingCheckError(null);
+    setIsCheckingBooking(true);
+
+    try {
+      const token = getAuthToken();
+      if (token) {
+        await bookingsAPI.check({
+          propertyId: room.id,
+          checkIn: selectedDates.checkIn,
+          checkOut: selectedDates.checkOut
+        });
+      }
+
+      onBook(room.id, selectedDates);
+    } catch (error: any) {
+      setBookingCheckError(
+        error?.message || 'Unable to continue with booking for the selected date range.'
+      );
+    } finally {
+      setIsCheckingBooking(false);
     }
   };
 
-  // Calculate total nights and price
-  const totalNights = startDate && endDate
-    ? Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24))
+  // Calculate total months and price
+  const totalDays = startDate && endDate
+    ? Math.max(1, Math.round((endDate.getTime() - startDate.getTime()) / (1000 * 60 * 60 * 24)))
     : 0;
 
-  const totalPrice = totalNights * room.price;
+  const totalMonths = totalDays > 0 ? Math.max(1, Math.ceil(totalDays / 30)) : 0;
+  const totalPrice = totalMonths * room.price;
 
   return (
     <div className="min-h-screen bg-[#F5F5F5] pb-20">
@@ -307,7 +399,7 @@ export function RoomDetailPage({
                   <span className="text-4xl font-bold text-[#3E2723]">
                     LKR {room.price.toLocaleString()}
                   </span>
-                  <span className="text-gray-500 text-lg"> / night</span>
+                  <span className="text-gray-500 text-lg"> / month</span>
                 </div>
 
                 {/* Beautiful Date Picker */}
@@ -326,9 +418,7 @@ export function RoomDetailPage({
                       monthsShown={1}
                       calendarClassName="custom-calendar"
                       dayClassName={(date) => {
-                        const isBlocked = blockedDates.some(
-                          d => d.toDateString() === date.toDateString()
-                        );
+                        const isBlocked = blockedDateKeys.has(formatDateForApi(date));
                         if (isBlocked) return 'blocked-day';
                         return 'available-day';
                       }}
@@ -337,10 +427,10 @@ export function RoomDetailPage({
                 </div>
 
                 {/* Total Price Calculation */}
-                {startDate && endDate && totalNights > 0 && (
+                {startDate && endDate && totalMonths > 0 && (
                   <div className="bg-gradient-to-r from-[#EFEBE9] to-[#F5F0E8] p-5 rounded-xl mb-5">
                     <div className="flex justify-between mb-3 text-[#5D4037]">
-                      <span className="font-medium">LKR {room.price.toLocaleString()} × {totalNights} nights</span>
+                      <span className="font-medium">LKR {room.price.toLocaleString()} x {totalMonths} month(s)</span>
                       <span className="font-semibold">LKR {totalPrice.toLocaleString()}</span>
                     </div>
                     <div className="border-t border-[#D7CCC8] pt-3 flex justify-between font-bold text-[#3E2723] text-lg">
@@ -352,13 +442,20 @@ export function RoomDetailPage({
 
                 <button
                   onClick={handleBookClick}
-                  disabled={!startDate || !endDate}
+                  disabled={!startDate || !endDate || isCheckingBooking}
                   className={`w-full font-bold py-4 px-6 rounded-xl shadow-lg transition-all duration-200 mb-3 text-lg ${startDate && endDate
                     ? 'bg-[#3E2723] text-white hover:bg-[#2D1B18] hover:shadow-xl transform hover:-translate-y-0.5'
                     : 'bg-gray-200 text-gray-400 cursor-not-allowed'
                     }`}>
-                  {startDate && endDate ? 'Book Now' : 'Select Dates to Book'}
+                  {startDate && endDate
+                    ? (isCheckingBooking ? 'Checking Availability...' : 'Book Now')
+                    : 'Select Dates to Book'}
                 </button>
+                {bookingCheckError && (
+                  <p className="mb-3 w-full whitespace-normal break-words text-sm leading-snug text-red-600 bg-red-50 border border-red-100 rounded-lg px-3 py-2">
+                    {bookingCheckError}
+                  </p>
+                )}
 
                 <button
                   onClick={onContact}

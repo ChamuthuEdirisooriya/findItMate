@@ -20,10 +20,13 @@ interface Tenant {
   id: string;
   name: string;
   avatar: string;
-  status: 'occupying' | 'requested' | 'pending-tour';
+  status: 'occupying' | 'upcoming' | 'requested' | 'pending-tour';
+  occupancyState?: 'current' | 'upcoming';
   since?: string;
   date?: string;
   email: string;
+  leaseStart?: string;
+  bookingPeriod?: string;
   rentStatus?: 'paid' | 'overdue' | 'pending';
   rentAmount?: string;
   dueDate?: string;
@@ -285,10 +288,14 @@ export function PropertyDetailModal({
                               </h4>
                               <div className="flex items-center gap-2">
                                 <span
-                              className={`w-2 h-2 rounded-full ${tenant.status === 'occupying' ? 'bg-green-500' : tenant.status === 'requested' ? 'bg-yellow-500' : 'bg-blue-500'}`}>
+                              className={`w-2 h-2 rounded-full ${tenant.status === 'occupying' ? 'bg-green-500' : tenant.status === 'requested' ? 'bg-yellow-500' : tenant.status === 'upcoming' ? 'bg-blue-500' : 'bg-slate-500'}`}>
                             </span>
                                 <span className="text-xs text-[#795548] capitalize">
-                                  {tenant.status}
+                                  {tenant.status === 'occupying'
+                                    ? 'occupying'
+                                    : tenant.status === 'upcoming'
+                                      ? 'upcoming'
+                                      : tenant.status}
                                 </span>
                               </div>
                             </div>
@@ -300,6 +307,10 @@ export function PropertyDetailModal({
 
                             <MessageCircle className="w-5 h-5" />
                           </button>
+                        </div>
+
+                        <div className="text-xs text-[#795548]">
+                          {tenant.bookingPeriod || `${tenant.leaseStart || 'N/A'} - ${tenant.leaseEnd || 'N/A'}`}
                         </div>
 
                         {tenant.rentStatus &&

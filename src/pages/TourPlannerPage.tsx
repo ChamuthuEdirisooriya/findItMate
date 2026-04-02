@@ -1,13 +1,56 @@
+import { useEffect, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  ArrowRight,
+  Check,
+  Clock,
+  Loader2,
+  MapPin,
+  Navigation,
+  RotateCcw,
+  Route,
+  Save,
+  Star
+} from 'lucide-react';
+import L from 'leaflet';
+import { MapContainer, Marker, Popup, Polyline, TileLayer, useMap } from 'react-leaflet';
+import 'leaflet/dist/leaflet.css';
+import { CalendarPopover } from '../components/CalendarPopover';
+import { getAuthToken, toursAPI } from '../services/api';
+import { Room, User } from '../types';
 import { getImageUrl } from '../utils/image';
-// ... imports
 
-// ...
+interface TourPlannerPageProps {
+  rooms: Room[];
+  onViewRoom: (roomId: string) => void;
+  user?: User | null;
+}
+
+interface TourProperty {
+  id: string;
+  name: string;
+  location: string;
+  price: number;
+  rating: number;
+  reviews: number;
+  type: Room['type'];
+  image: string;
+  amenities: string[];
+  badge: string;
+  badgeColor: string;
+  estimatedBudget?: number;
+  lat: number;
+  lng: number;
+  step?: number;
+}
 
 // Helper to convert Room to TourProperty
 const mapRoomToProperty = (room: Room): TourProperty => {
   // Use real coordinates from database, fallback to deterministic mock based on ID
-  const lat = room.location?.lat || (6.9271 + (parseInt(room.id.slice(-4), 16) % 100) * 0.001);
-  const lng = room.location?.lng || (79.8612 + (parseInt(room.id.slice(-4), 16) % 100) * 0.001);
+  const idSeed = Number.parseInt(room.id.slice(-4), 16);
+  const seed = Number.isNaN(idSeed) ? room.id.length * 17 : idSeed;
+  const lat = room.location?.lat || (6.9271 + (seed % 100) * 0.001);
+  const lng = room.location?.lng || (79.8612 + (seed % 100) * 0.001);
 
   return {
     id: room.id,
@@ -41,7 +84,7 @@ function MapBounds({ markers }: { markers: TourProperty[]; }) {
 }
 export function TourPlannerPage({ rooms, onViewRoom, user }: TourPlannerPageProps) {
   const [tourDate, setTourDate] = useState('');
-  const [tourName, setTourName] = useState('My Tour Plan');
+  const tourName = 'My Tour Plan';
   const [isSaving, setIsSaving] = useState(false);
   const [isSaved, setIsSaved] = useState(false);
   const [savedTourId, setSavedTourId] = useState<string | null>(null);

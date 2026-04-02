@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Shield, Lock, Mail, ArrowRight, X, AlertCircle, Terminal } from 'lucide-react';
 import { validateEmail } from '../utils/validation';
-import { authAPI } from '../services/api';
+import { authAPI, setAuthToken } from '../services/api';
 import { User } from '../types';
 
 interface AdminLoginModalProps {
@@ -92,6 +92,7 @@ export function AdminLoginModal({
         }
 
         // User is verified as admin from database - grant access
+        setAuthToken(response.data.token);
         const adminUser: User = {
           id: userData._id,
           name: userData.name,
