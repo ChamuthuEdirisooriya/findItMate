@@ -203,10 +203,21 @@ router.put('/:id', protect, async (req, res) => {
         if (updateData.foodCost) updateData.foodCost = Number(updateData.foodCost);
         if (updateData.transportCost) updateData.transportCost = Number(updateData.transportCost);
         
-        // Handle location object
-        if (updateData.location && typeof updateData.location === 'object') {
-            if (updateData.location.lat) updateData['location.lat'] = Number(updateData.location.lat);
-            if (updateData.location.lng) updateData['location.lng'] = Number(updateData.location.lng);
+        // Normalize nested location updates without mixing object and dotted paths.
+        if (updateData.location && typeof updateData.location === 'object' && !Array.isArray(updateData.location)) {
+            const currentLocation = property.location?.toObject ? property.location.toObject() : (property.location || {});
+            updateData.location = {
+                ...currentLocation,
+                ...updateData.location
+            };
+
+            if (updateData.location.lat !== undefined && updateData.location.lat !== null && updateData.location.lat !== '') {
+                updateData.location.lat = Number(updateData.location.lat);
+            }
+
+            if (updateData.location.lng !== undefined && updateData.location.lng !== null && updateData.location.lng !== '') {
+                updateData.location.lng = Number(updateData.location.lng);
+            }
         }
         
         // Validate required fields

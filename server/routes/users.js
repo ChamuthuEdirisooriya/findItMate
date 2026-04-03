@@ -144,84 +144,208 @@ router.delete('/me', protect, async (req, res) => {
     try {
         const userId = req.user._id;
         const user = await User.findById(userId);
+        const Booking = require('../models/Booking');
+        const Favorite = require('../models/Favorite');
+        const TourPlan = require('../models/TourPlan');
+        const Property = require('../models/Property');
+        const Message = require('../models/Message');
+        const Conversation = require('../models/Conversation');
+        const SecurityLog = require('../models/SecurityLog');
+        const Subscription = require('../models/Subscription');
+        const Payment = require('../models/Payment');
+        const Lease = require('../models/Lease');
+        const RentTracker = require('../models/RentTracker');
+        const Review = require('../models/Review');
+        const Issue = require('../models/Issue');
+        const Verification = require('../models/Verification');
+        const ChatbotConversation = require('../models/ChatbotConversation');
+        const Admin = require('../models/Admin');
 
         if (!user) {
             return res.status(404).json({ success: false, message: 'User not found' });
         }
 
+        const userConversationIds = await Conversation.find({ participants: userId }).distinct('_id');
+
+        const recalculatePropertyRatings = async (propertyIds) => {
+            const uniquePropertyIds = [...new Set(
+                (propertyIds || [])
+                    .filter(Boolean)
+                    .map((id) => id.toString())
+            )];
+
+            await Promise.all(uniquePropertyIds.map(async (propertyId) => {
+                const property = await Property.findById(propertyId);
+                if (!property) {
+                    return;
+                }
+
+                const reviews = await Review.find({ propertyId });
+                if (reviews.length === 0) {
+                    await Property.findByIdAndUpdate(propertyId, {
+                        rating: 0,
+                        reviewCount: 0
+                    });
+                    return;
+                }
+
+                const avgRating = reviews.reduce((acc, review) => acc + review.rating, 0) / reviews.length;
+                await Property.findByIdAndUpdate(propertyId, {
+                    rating: Math.round(avgRating * 10) / 10,
+                    reviewCount: reviews.length
+                });
+            }));
+        };
+
         // 1. Delete type-specific data
         if (user.userType === 'student') {
-            await Student.findOneAndDelete({ userId });
-            // Delete student-specific data
-            // Note: In a real production app, you might want to soft-delete or archive
-            // For this requirement: "delete data... including every info"
+            const student = await Student.findOneAndDelete({ userId });
 
-            // Delete bookings made by student
-            const Booking = require('../models/Booking');
-            await Booking.deleteMany({ student: userId }); // Assuming 'student' field refers to User or Student ID? Let's assume User ID based on other models
+            if (student) {
+                const [bookingIds, reviewPropertyIds] = await Promise.all([
+                    Booking.find({ studentId: student._id }).distinct('_id'),
+                    Review.find({ studentId: student._id }).distinct('propertyId')
+                ]);
 
-            // Delete favorites
-            const Favorite = require('../models/Favorite');
-            await Favorite.deleteMany({ user: userId });
+                await Promise.all([
+                    Booking.deleteMany({ studentId: student._id }),
+                    Favorite.deleteMany({
+                        $or: [
+                            { studentId: student._id },
+                            { userId }
+                        ]
+                    }),
+                    TourPlan.deleteMany({
+                        $or: [
+                            { userId },
+                            { studentId: student._id }
+                        ]
+                    }),
+                    Payment.deleteMany({
+                        $or: [
+                            { userId },
+                            { studentId: student._id },
+                            ...(bookingIds.length > 0 ? [{ bookingId: { $in: bookingIds } }] : [])
+                        ]
+                    }),
+                    Lease.deleteMany({ studentId: student._id }),
+                    RentTracker.deleteMany({ studentId: student._id }),
+                    Review.deleteMany({ studentId: student._id })
+                ]);
 
-            // Delete tour plans
-            const TourPlan = require('../models/TourPlan');
-            await TourPlan.deleteMany({ student: userId });
-
+                await recalculatePropertyRatings(reviewPropertyIds);
+            } else {
+                await TourPlan.deleteMany({ userId });
+            }
         } else if (user.userType === 'landlord') {
             const landlord = await Landlord.findOneAndDelete({ userId });
 
-            // Delete landlord properties and related data
-            const Property = require('../models/Property');
-            const properties = await Property.find({ landlord: userId });
+            if (landlord) {
+                const [propertyIds, bookingIds] = await Promise.all([
+                    Property.find({ landlordId: landlord._id }).distinct('_id'),
+                    Booking.find({ landlordId: landlord._id }).distinct('_id')
+                ]);
 
-            for (const property of properties) {
-                // Delete rooms for each property? 
-                // We don't have a Room model explicitly imported in users.js, checking imports...
-                // Ideally we should delete Rooms too if they exist as separate documents.
-                // Assuming Rooms are subdocuments or separate. If separate, need to delete.
-                // Let's assume standard cascade.
-                await Property.findByIdAndDelete(property._id);
+                await Promise.all([
+                    Booking.deleteMany({
+                        $or: [
+                            { landlordId: landlord._id },
+                            ...(propertyIds.length > 0 ? [{ propertyId: { $in: propertyIds } }] : [])
+                        ]
+                    }),
+                    Payment.deleteMany({
+                        $or: [
+                            { userId },
+                            { landlordId: landlord._id },
+                            ...(bookingIds.length > 0 ? [{ bookingId: { $in: bookingIds } }] : []),
+                            ...(propertyIds.length > 0 ? [{ propertyId: { $in: propertyIds } }] : [])
+                        ]
+                    }),
+                    Lease.deleteMany({
+                        $or: [
+                            { landlordId: landlord._id },
+                            ...(propertyIds.length > 0 ? [{ propertyId: { $in: propertyIds } }] : [])
+                        ]
+                    }),
+                    RentTracker.deleteMany({
+                        $or: [
+                            { landlordId: landlord._id },
+                            ...(propertyIds.length > 0 ? [{ propertyId: { $in: propertyIds } }] : [])
+                        ]
+                    }),
+                    Review.deleteMany({
+                        $or: [
+                            { landlordId: landlord._id },
+                            ...(propertyIds.length > 0 ? [{ propertyId: { $in: propertyIds } }] : [])
+                        ]
+                    }),
+                    Issue.deleteMany({
+                        $or: [
+                            { reporterId: userId },
+                            ...(propertyIds.length > 0 ? [{ propertyId: { $in: propertyIds } }] : [])
+                        ]
+                    }),
+                    Favorite.deleteMany(
+                        propertyIds.length > 0
+                            ? { propertyId: { $in: propertyIds } }
+                            : { propertyId: { $in: [] } }
+                    ),
+                    TourPlan.deleteMany({
+                        $or: [
+                            { userId },
+                            { landlordId: landlord._id }
+                        ]
+                    }),
+                    ...(propertyIds.length > 0
+                        ? [
+                            TourPlan.updateMany(
+                                {
+                                    $or: [
+                                        { properties: { $in: propertyIds } },
+                                        { optimizedOrder: { $in: propertyIds } }
+                                    ]
+                                },
+                                {
+                                    $pull: {
+                                        properties: { $in: propertyIds },
+                                        optimizedOrder: { $in: propertyIds }
+                                    }
+                                }
+                            )
+                        ]
+                        : []),
+                    ...(userConversationIds.length > 0
+                        ? [
+                            Message.deleteMany({ conversationId: { $in: userConversationIds } }),
+                            Conversation.deleteMany({ _id: { $in: userConversationIds } })
+                        ]
+                        : []),
+                    Property.deleteMany({ landlordId: landlord._id })
+                ]);
             }
+        } else if (user.userType === 'admin') {
+            await Admin.findOneAndDelete({ userId });
         }
 
         // 2. Delete common data
+        await Notification.deleteMany({ userId });
 
-        // Delete verification documents?
-        // If Verification model exists:
-        try {
-            const Verification = require('../models/Verification');
-            await Verification.deleteMany({ user: userId });
-        } catch (e) {
-            // Ignore if model doesn't exist or error
-        }
-
-        // Delete notifications
-        const Notification = require('../models/Notification');
-        await Notification.deleteMany({ user: userId });
-
-        // Delete messages involved? 
-        // Maybe keep messages for the other party, but set sender to deleted?
-        // User asked to "delete data... including every info for that account".
-        // Let's delete messages sent by them.
-        const Message = require('../models/Message');
-        await Message.deleteMany({ sender: userId });
-
-        // Delete conversations where they are the only participant? or just remove them?
-        // Complex to do perfectly without leaving orphans. 
-        // Let's remove them from participants list in conversations.
-        const Conversation = require('../models/Conversation');
+        await Message.deleteMany({ senderId: userId });
         await Conversation.updateMany(
-            { participants: userId },
+            { _id: { $in: userConversationIds }, participants: userId },
             { $pull: { participants: userId } }
         );
+        await Conversation.deleteMany({
+            _id: { $in: userConversationIds },
+            participants: { $size: 0 }
+        });
 
-        // Delete security logs
-        const SecurityLog = require('../models/SecurityLog');
+        await Issue.deleteMany({ reporterId: userId });
+        await Verification.deleteMany({ userId });
+        await ChatbotConversation.deleteMany({ userId });
+
         await SecurityLog.deleteMany({ userId });
 
-        // Delete subscription
-        const Subscription = require('../models/Subscription');
         await Subscription.findOneAndDelete({ userId });
 
 

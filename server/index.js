@@ -11,6 +11,7 @@ const bookingRoutes = require('./routes/bookings');
 const reviewRoutes = require('./routes/reviews');
 const messageRoutes = require('./routes/messages');
 const notificationRoutes = require('./routes/notifications');
+const paymentRoutes = require('./routes/payments');
 const adminRoutes = require('./routes/admin');
 const subscriptionRoutes = require('./routes/subscriptions');
 const favoriteRoutes = require('./routes/favorites');
@@ -22,9 +23,6 @@ const verificationRoutes = require('./routes/verifications');
 const chatbotRoutes = require('./routes/chatbot');
 
 const app = express();
-
-// Connect to MongoDB
-connectDB();
 
 // Middleware
 // CORS configuration
@@ -52,7 +50,12 @@ app.use(cors({
 
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
-app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+app.use('/uploads', express.static(path.join(__dirname, 'uploads'), {
+    setHeaders: (res) => {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Content-Security-Policy', "default-src 'none'; sandbox");
+    }
+}));
 
 // Health check
 app.get('/api/health', (req, res) => {
@@ -68,6 +71,7 @@ app.use('/api/reviews', reviewRoutes);
 app.use('/api/messages', messageRoutes);
 app.use('/api/conversations', messageRoutes);
 app.use('/api/notifications', notificationRoutes);
+app.use('/api/payments', paymentRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/subscriptions', subscriptionRoutes);
 app.use('/api/favorites', favoriteRoutes);
@@ -125,9 +129,19 @@ app.use((req, res) => {
 
 const PORT = process.env.PORT || 5000;
 
-app.listen(PORT, () => {
-    console.log(`Server running on port ${PORT}`);
-    console.log(`API available at http://localhost:${PORT}/api`);
-});
+async function startServer() {
+    try {
+        await connectDB();
+        app.listen(PORT, () => {
+            console.log(`Server running on port ${PORT}`);
+            console.log(`API available at http://localhost:${PORT}/api`);
+        });
+    } catch (error) {
+        console.error('Server startup failed:', error.message);
+        process.exit(1);
+    }
+}
+
+startServer();
 
 module.exports = app;

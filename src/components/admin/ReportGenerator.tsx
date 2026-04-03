@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, FileText, Download, Calendar, Check, Loader2 } from 'lucide-react';
+import { useState } from 'react';
+import { X, FileText, Download, Check, Loader2 } from 'lucide-react';
 import jsPDF from 'jspdf';
 interface ReportGeneratorProps {
   isOpen: boolean;
@@ -120,7 +120,7 @@ export function ReportGenerator({
           status: 'Suspended'
         }];
 
-        users.forEach((user, i) => {
+        users.forEach((user) => {
           yPos += 10;
           doc.text(user.id, 25, yPos);
           doc.text(user.name, 45, yPos);

@@ -1,5 +1,5 @@
 // API Service for FindItMate
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5001/api';
+const API_BASE_URL = import.meta.env.VITE_API_URL || '/api';
 
 // Token management
 const getToken = (): string | null => localStorage.getItem('token');
@@ -30,14 +30,26 @@ async function fetchAPI<T>(
             headers,
         });
 
-        const data = await response.json();
+        const responseText = await response.text();
+        let data: any = {};
+
+        if (responseText) {
+            try {
+                data = JSON.parse(responseText);
+            } catch {
+                data = { success: false, message: responseText };
+            }
+        }
 
         if (!response.ok) {
-            throw new Error(data.message || 'Something went wrong');
+            throw new Error(data.message || `Request failed (${response.status})`);
         }
 
         return data;
-    } catch (error) {
+    } catch (error: any) {
+        if (error?.name === 'TypeError' || error?.message?.includes('Failed to fetch')) {
+            throw new Error('Unable to connect to API server. Check backend status and Vite proxy target.');
+        }
         console.error('API Error:', error);
         throw error;
     }
@@ -73,6 +85,18 @@ export const authAPI = {
     verifyEmail: (token: string) => fetchAPI<{ token: string; user: any; profile: any }>(`/auth/verify/${token}`, {
         method: 'PUT'
     }),
+
+    forgotPassword: (email: string) =>
+        fetchAPI('/auth/forgot-password', {
+            method: 'POST',
+            body: JSON.stringify({ email }),
+        }),
+
+    resetPassword: (token: string, password: string) =>
+        fetchAPI('/auth/reset-password/' + token, {
+            method: 'PUT',
+            body: JSON.stringify({ password }),
+        }),
 };
 
 // Users API
@@ -163,7 +187,7 @@ export const bookingsAPI = {
     create: (bookingData: {
         propertyId: string;
         checkIn: string;
-        checkOut?: string;
+        checkOut: string;
         guests: number;
         guestName?: string;
         guestEmail?: string;
@@ -185,6 +209,21 @@ export const bookingsAPI = {
 
     getAvailability: (propertyId: string) =>
         fetchAPI<{ start: string; end: string }[]>(`/bookings/availability/${propertyId}`),
+
+    check: (data: { propertyId: string; checkIn: string; checkOut: string }) =>
+        fetchAPI<{
+            canBook: boolean;
+            paymentSchedule: {
+                depositAmount: number;
+                monthlyRent: number;
+                dueNow: number;
+                dueAtLeaseStart: number;
+                startsToday: boolean;
+            };
+        }>('/bookings/check', {
+            method: 'POST',
+            body: JSON.stringify(data),
+        }),
 };
 
 // Reviews API
@@ -233,6 +272,14 @@ export const notificationsAPI = {
 
     markAllAsRead: () =>
         fetchAPI('/notifications/read-all', { method: 'PUT' }),
+
+    delete: (id: string) =>
+        fetchAPI(`/notifications/${id}`, { method: 'DELETE' }),
+};
+
+// Payments API
+export const paymentsAPI = {
+    getMine: () => fetchAPI<any[]>('/payments/me'),
 };
 
 // Subscriptions API
@@ -311,8 +358,6 @@ export const issuesAPI = {
 
 // Verifications API
 export const verificationsAPI = {
-    getAll: () => fetchAPI<any[]>('/verifications'),
-
     submit: (verificationData: any) =>
         fetchAPI('/verifications/submit', {
             method: 'POST',
@@ -462,6 +507,7 @@ export default {
     reviews: reviewsAPI,
     messages: messagesAPI,
     notifications: notificationsAPI,
+    payments: paymentsAPI,
     subscriptions: subscriptionsAPI,
     favorites: favoritesAPI,
     tours: toursAPI,

@@ -57,7 +57,8 @@ export type Page =
   'admin-login' |
   'admin-dashboard' |
   'notifications' |
-  'verify-email';
+  'verify-email' |
+  'reset-password';
 
 export type UserType = 'student' | 'landlord' | 'admin' | null;
 

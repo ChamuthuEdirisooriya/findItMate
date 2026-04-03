@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 import {
   ArrowLeft,
   Settings,
@@ -24,7 +24,6 @@ import {
   Trash2,
   LogOut,
   Smartphone,
-  Building,
   Sparkles,
   Globe2,
   ChevronDown
@@ -85,7 +84,6 @@ export function LandlordSettingsPage({
   const [passwordError, setPasswordError] = useState('');
   // File Upload Refs
   const profileInputRef = useRef<HTMLInputElement>(null);
-  const docInputRef = useRef<HTMLInputElement>(null);
   const [profileImage, setProfileImage] = useState<string | null>(null);
 
   // Fetch user profile on mount
@@ -111,9 +109,6 @@ export function LandlordSettingsPage({
   const handleProfileUploadClick = () => {
     profileInputRef.current?.click();
   };
-  const handleDocUploadClick = () => {
-    docInputRef.current?.click();
-  };
   const handleProfileFileChange = (
     event: React.ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -123,12 +118,6 @@ export function LandlordSettingsPage({
         setProfileImage(reader.result as string);
       };
       reader.readAsDataURL(file);
-    }
-  };
-  const handleDocFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0];
-    if (file) {
-      alert(`Document ${file.name} uploaded successfully!`);
     }
   };
   const handleSaveChanges = async () => {
@@ -165,7 +154,7 @@ export function LandlordSettingsPage({
       [key]: !prev[key]
     }));
   };
-  const handlePasswordUpdate = () => {
+  const handlePasswordUpdate = async () => {
     if (newPassword !== confirmPassword) {
       setPasswordError('New passwords do not match');
       return;
@@ -175,10 +164,19 @@ export function LandlordSettingsPage({
       return;
     }
     setPasswordError('');
-    alert('Password updated successfully!');
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
+    try {
+      const response = await usersAPI.changePassword({ currentPassword, newPassword });
+      if (response.success) {
+        alert('Password updated successfully!');
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+      } else {
+        setPasswordError(response.message || 'Failed to update password');
+      }
+    } catch {
+      setPasswordError('Failed to update password. Please check your current password.');
+    }
   };
 
   const handleDeleteAccount = async () => {

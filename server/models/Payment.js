@@ -17,6 +17,14 @@ const paymentSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Lease'
     },
+    bookingId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Booking'
+    },
+    propertyId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'Property'
+    },
     subscriptionId: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Subscription'

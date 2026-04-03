@@ -18,6 +18,10 @@ router.post('/register', async (req, res) => {
     try {
         const { email, password, name, phone, nic, userType, university, businessName } = req.body;
 
+        if (!['student', 'landlord'].includes(userType)) {
+            return res.status(400).json({ success: false, message: 'Invalid user type for public registration' });
+        }
+
         // Check if user exists
         const existingUser = await User.findOne({ email: email.toLowerCase() });
         if (existingUser) {
@@ -62,12 +66,6 @@ router.post('/register', async (req, res) => {
                 userId: user._id,
                 businessName: businessName || '',
                 subscriptionId: subscription._id
-            });
-        } else if (userType === 'admin') {
-            await Admin.create({
-                userId: user._id,
-                role: 'moderator',
-                permissions: ['view_analytics']
             });
         }
 
@@ -269,6 +267,90 @@ router.put('/verify/:token', async (req, res) => {
         });
     } catch (error) {
         console.error('Verification error:', error);
+        res.status(500).json({ success: false, message: 'Server error' });
+    }
+});
+
+// @route   POST /api/auth/forgot-password
+// @desc    Send password reset email
+// @access  Public
+router.post('/forgot-password', async (req, res) => {
+    try {
+        const { email } = req.body;
+        const user = await User.findOne({ email: email?.toLowerCase() });
+
+        if (!user) {
+            // Don't reveal whether the email exists
+            return res.json({ success: true, message: 'If that email is registered, a reset link has been sent.' });
+        }
+
+        const resetToken = crypto.randomBytes(32).toString('hex');
+        const hashedToken = crypto.createHash('sha256').update(resetToken).digest('hex');
+
+        user.resetPasswordToken = hashedToken;
+        user.resetPasswordExpire = Date.now() + 30 * 60 * 1000; // 30 minutes
+        await user.save({ validateBeforeSave: false });
+
+        const resetUrl = `${process.env.CLIENT_URL || 'http://localhost:5173'}/reset-password/${resetToken}`;
+
+        await sendEmail({
+            email: user.email,
+            subject: 'FindItMate - Password Reset',
+            message: `You requested a password reset. Use this link to reset your password: ${resetUrl}\n\nThis link expires in 30 minutes. If you did not request this, please ignore this email.`,
+            html: `<p>You requested a password reset.</p><p><a href="${resetUrl}">Click here to reset your password</a></p><p>This link expires in 30 minutes. If you did not request this, please ignore this email.</p>`
+        });
+
+        res.json({ success: true, message: 'If that email is registered, a reset link has been sent.' });
+    } catch (error) {
+        console.error('Forgot password error:', error);
+        res.status(500).json({ success: false, message: 'Server error' });
+    }
+});
+
+// @route   PUT /api/auth/reset-password/:token
+// @desc    Reset password using token
+// @access  Public
+router.put('/reset-password/:token', async (req, res) => {
+    try {
+        const { password } = req.body;
+        if (!password || password.length < 6) {
+            return res.status(400).json({ success: false, message: 'Password must be at least 6 characters' });
+        }
+
+        const hashedToken = crypto.createHash('sha256').update(req.params.token).digest('hex');
+
+        const user = await User.findOne({
+            resetPasswordToken: hashedToken,
+            resetPasswordExpire: { $gt: Date.now() }
+        });
+
+        if (!user) {
+            return res.status(400).json({ success: false, message: 'Invalid or expired reset token' });
+        }
+
+        user.password = password;
+        user.resetPasswordToken = undefined;
+        user.resetPasswordExpire = undefined;
+        await user.save();
+
+        await SecurityLog.create({
+            userId: user._id,
+            userEmail: user.email,
+            action: 'Password Reset',
+            severity: 'warning'
+        });
+
+        await Notification.create({
+            userId: user._id,
+            type: 'security',
+            title: 'Password Reset',
+            message: 'Your password was reset successfully. If this wasn\'t you, please contact support immediately.',
+            actionUrl: '/settings'
+        });
+
+        res.json({ success: true, message: 'Password reset successfully. You can now log in.' });
+    } catch (error) {
+        console.error('Reset password error:', error);
         res.status(500).json({ success: false, message: 'Server error' });
     }
 });

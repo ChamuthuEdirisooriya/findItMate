@@ -1,4 +1,3 @@
-import React from 'react';
 import {
   X,
   MapPin,
@@ -20,10 +19,13 @@ interface Tenant {
   id: string;
   name: string;
   avatar: string;
-  status: 'occupying' | 'requested' | 'pending-tour';
+  status: 'occupying' | 'upcoming' | 'requested' | 'pending-tour';
+  occupancyState?: 'current' | 'upcoming';
   since?: string;
   date?: string;
   email: string;
+  leaseStart?: string;
+  bookingPeriod?: string;
   rentStatus?: 'paid' | 'overdue' | 'pending';
   rentAmount?: string;
   dueDate?: string;
@@ -32,7 +34,13 @@ interface Tenant {
 interface Property {
   id: number;
   name: string;
-  location: string;
+  location?: {
+    lat?: number;
+    lng?: number;
+    city?: string;
+  };
+  locationLabel?: string;
+  address?: string;
   price: string;
   period: string;
   image: string;
@@ -63,6 +71,7 @@ export function PropertyDetailModal({
   onChatWithTenant
 }: PropertyDetailModalProps) {
   if (!isOpen || !property) return null;
+  const propertyLocation = property.locationLabel || property.location?.city || property.address || 'Location unavailable';
   // Helper to get icon for amenity tag
   const getAmenityIcon = (tag: string) => {
     const lower = tag.toLowerCase();
@@ -117,7 +126,7 @@ export function PropertyDetailModal({
                 </h2>
                 <div className="flex items-center gap-2 text-gray-200 text-sm md:text-base">
                   <MapPin className="w-4 h-4" />
-                  {property.location}
+                  {propertyLocation}
                 </div>
               </div>
 
@@ -220,7 +229,7 @@ export function PropertyDetailModal({
                 </h3>
                 <p className="text-[#5D4037] leading-relaxed">
                   {property.description ||
-                  `Located in the heart of ${property.location.split(',')[0]}, this ${property.type.toLowerCase()} offers exceptional comfort for students. With ${property.tags.join(', ').toLowerCase()}, it provides a conducive environment for both study and relaxation. The property is verified and managed professionally to ensure a hassle-free stay.`}
+                  `Located in the heart of ${propertyLocation.split(',')[0]}, this ${property.type.toLowerCase()} offers exceptional comfort for students. With ${property.tags.join(', ').toLowerCase()}, it provides a conducive environment for both study and relaxation. The property is verified and managed professionally to ensure a hassle-free stay.`}
                 </p>
               </div>
 
@@ -285,10 +294,14 @@ export function PropertyDetailModal({
                               </h4>
                               <div className="flex items-center gap-2">
                                 <span
-                              className={`w-2 h-2 rounded-full ${tenant.status === 'occupying' ? 'bg-green-500' : tenant.status === 'requested' ? 'bg-yellow-500' : 'bg-blue-500'}`}>
+                              className={`w-2 h-2 rounded-full ${tenant.status === 'occupying' ? 'bg-green-500' : tenant.status === 'requested' ? 'bg-yellow-500' : tenant.status === 'upcoming' ? 'bg-blue-500' : 'bg-slate-500'}`}>
                             </span>
                                 <span className="text-xs text-[#795548] capitalize">
-                                  {tenant.status}
+                                  {tenant.status === 'occupying'
+                                    ? 'occupying'
+                                    : tenant.status === 'upcoming'
+                                      ? 'upcoming'
+                                      : tenant.status}
                                 </span>
                               </div>
                             </div>
@@ -300,6 +313,10 @@ export function PropertyDetailModal({
 
                             <MessageCircle className="w-5 h-5" />
                           </button>
+                        </div>
+
+                        <div className="text-xs text-[#795548]">
+                          {tenant.bookingPeriod || `${tenant.leaseStart || 'N/A'} - ${tenant.leaseEnd || 'N/A'}`}
                         </div>
 
                         {tenant.rentStatus &&

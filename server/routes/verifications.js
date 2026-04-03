@@ -53,9 +53,9 @@ router.post('/submit', protect, async (req, res) => {
             await landlord.save();
         }
 
-        // Update user status to verified immediately upon document submission
-        user.verificationStatus = 'verified';
-        user.isVerified = true;
+        // Submission should not auto-approve.
+        user.verificationStatus = 'pending';
+        user.isVerified = false;
         await user.save();
 
         // Log security event
@@ -85,31 +85,36 @@ router.post('/submit', protect, async (req, res) => {
 // @access  Private (Admin)
 router.put('/:id/review', protect, adminOnly, async (req, res) => {
     try {
-        const { status, reviewNotes } = req.body; // status: 'verified' | 'rejected'
+        const { status, reviewNotes } = req.body; // supports 'approved'|'verified'|'rejected'
         const userId = req.params.id;
+        const normalizedStatus = status === 'approved' ? 'verified' : status;
+
+        if (!['verified', 'rejected'].includes(normalizedStatus)) {
+            return res.status(400).json({ success: false, message: 'Invalid verification status' });
+        }
 
         const user = await User.findById(userId);
         if (!user) {
             return res.status(404).json({ success: false, message: 'User not found' });
         }
 
-        user.verificationStatus = status;
-        user.isVerified = status === 'verified';
+        user.verificationStatus = normalizedStatus;
+        user.isVerified = normalizedStatus === 'verified';
         await user.save();
 
         // Log security event
         await SecurityLog.create({
             userId: req.user.id, // Admin ID
-            action: `Admin reviewed user ${user.email}: ${status}`,
-            severity: status === 'verified' ? 'info' : 'warning',
+            action: `Admin reviewed user ${user.email}: ${normalizedStatus}`,
+            severity: normalizedStatus === 'verified' ? 'info' : 'warning',
             details: { reviewNotes }
         });
 
         res.json({
             success: true,
-            message: `User verification ${status}`,
+            message: `User verification ${normalizedStatus}`,
             data: {
-                verificationStatus: status,
+                verificationStatus: normalizedStatus,
                 isVerified: user.isVerified
             }
         });

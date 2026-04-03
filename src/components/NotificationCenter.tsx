@@ -95,6 +95,7 @@ export function NotificationCenter({
   };
   const handleDelete = (id: string) => {
     setNotifications(notifications.filter((n) => n.id !== id));
+    notificationsAPI.delete(id);
   };
   const handleReadAll = () => {
     setNotifications(

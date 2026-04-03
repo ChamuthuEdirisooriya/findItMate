@@ -1,5 +1,5 @@
-import React, { useEffect, useState, useRef, Fragment, useCallback } from 'react';
-import { X, Send, Bot, Sparkles, Trash2 } from 'lucide-react';
+import { useEffect, useState, useRef, Fragment, useCallback } from 'react';
+import { X, Send, Sparkles, Trash2 } from 'lucide-react';
 import { Room } from '../types';
 import { chatbotAPI, getAuthToken } from '../services/api';
 interface Message {
@@ -60,7 +60,7 @@ const KNOWLEDGE_BASE = {
   pricing: {
     single: {
       min: 12000,
-      max: 25000,
+      max: 200000,
       avg: 15000
     },
     shared: {
@@ -310,7 +310,7 @@ function generateResponse(
               slice(0, 3).
               map(
                 (r) =>
-                  `🏠 **${r.name}** — LKR ${r.price}/night (${r.type})\n   ⭐ ${r.rating} rating | ${r.capacity} guests | ${r.amenities.slice(0, 3).join(', ')}`
+                  `🏠 **${r.name}** — LKR ${r.price}/month (${r.type})\n   ⭐ ${r.rating} rating | ${r.capacity} guests | ${r.amenities.slice(0, 3).join(', ')}`
               ).
               join('\n\n')}` :
             "Hmm, that's a tight budget. Let me suggest some shared room options that might work."}\n\n💡 **Pro tip:** Shared rooms can save you 30-40% compared to single rooms. Also, look for listings that include meals — they offer better overall value.`,
@@ -482,7 +482,7 @@ function generateResponse(
         slice(0, 3).
         map(
           (r) =>
-            `⭐ **${r.name}**\n   💰 LKR ${r.price}/night | Rating: ${r.rating}/5\n   🛏️ Capacity: ${r.capacity} | Amenities: ${r.amenities.slice(0, 4).join(', ')}`
+            `⭐ **${r.name}**\n   💰 LKR ${r.price}/month | Rating: ${r.rating}/5\n   🛏️ Capacity: ${r.capacity} | Amenities: ${r.amenities.slice(0, 4).join(', ')}`
         ).
         join(
           '\n\n'
@@ -566,6 +566,8 @@ export function Chatbot({
   const [inputValue, setInputValue] = useState('');
   const [isTyping, setIsTyping] = useState(false);
   const [isLoading, setIsLoading] = useState(false);
+  void onNavigateToRoom;
+  void isLoading;
   const [selectedLanguage, setSelectedLanguage] = useState<'en' | 'si' | 'ta'>(
     'en'
   );

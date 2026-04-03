@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { X, ChevronLeft, ChevronRight, MapPin, Star } from 'lucide-react';
 interface PropertyImageViewerProps {
   isOpen: boolean;

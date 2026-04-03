@@ -1,5 +1,5 @@
-import React, { useEffect, useState, Component } from 'react';
-import { X, MapPin, Search, Check } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, Search, Check } from 'lucide-react';
 import {
   MapContainer,
   TileLayer,
@@ -65,7 +65,7 @@ export function LocationPickerModal({
   const [mapCenter, setMapCenter] = useState<[number, number]>([
   6.9271, 79.8612]
   ); // Colombo
-  const [isSearching, setIsSearching] = useState(false);
+  const [, setIsSearching] = useState(false);
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;

@@ -1,9 +1,10 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CreditCard, User, Mail } from 'lucide-react';
 import { BookingDetails, Room } from '../types';
 import { CalendarPopover } from './CalendarPopover';
 import { FormErrorBanner } from './FormErrorBanner';
 import { validateEmail } from '../utils/validation';
+import { bookingsAPI } from '../services/api';
 interface BookingFormProps {
   room: Room;
   initialDates?: { checkIn: string; checkOut: string };
@@ -11,6 +12,61 @@ interface BookingFormProps {
   onCancel: () => void;
   userEmail?: string;
 }
+
+const normalizeApiDate = (value: string): string | null => {
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return parsed.toISOString().split('T')[0];
+};
+
+const parseDateOnlyToLocal = (dateOnly: string): Date | null => {
+  const parts = dateOnly.split('-').map(Number);
+  if (parts.length !== 3 || parts.some((part) => Number.isNaN(part))) {
+    return null;
+  }
+
+  const [year, month, day] = parts;
+  const date = new Date(year, month - 1, day, 12, 0, 0, 0);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
+};
+
+const formatDateOnly = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const expandDateRange = (startDateOnly: string, endDateOnly: string): string[] => {
+  const start = parseDateOnlyToLocal(startDateOnly);
+  const end = parseDateOnlyToLocal(endDateOnly);
+  if (!start || !end || start > end) {
+    return [];
+  }
+
+  const dates: string[] = [];
+  const cursor = new Date(start);
+  while (cursor <= end) {
+    dates.push(formatDateOnly(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return dates;
+};
+
+const rangeContainsBlockedDate = (
+  startDateOnly: string,
+  endDateOnly: string,
+  blockedDates: Set<string>
+): boolean => {
+  return expandDateRange(startDateOnly, endDateOnly).some((date) => blockedDates.has(date));
+};
 export function BookingForm({
   room,
   initialDates,
@@ -18,6 +74,7 @@ export function BookingForm({
   onCancel,
   userEmail
 }: BookingFormProps) {
+  const [blockedDates, setBlockedDates] = useState<string[]>([]);
   const [formData, setFormData] = useState({
     firstName: '',
     lastName: '',
@@ -32,6 +89,33 @@ export function BookingForm({
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [invalidFields, setInvalidFields] = useState<Record<string, boolean>>({});
   const [shake, setShake] = useState(false);
+  useEffect(() => {
+    let isActive = true;
+
+    const fetchAvailability = async () => {
+      try {
+        const response = await bookingsAPI.getAvailability(room.id);
+        if (!isActive || !response.success || !response.data) return;
+
+        const expanded = response.data.flatMap((range) => {
+          const start = normalizeApiDate(range.start);
+          const end = normalizeApiDate(range.end || range.start);
+          if (!start || !end) return [];
+          return expandDateRange(start, end);
+        });
+
+        setBlockedDates(Array.from(new Set(expanded)));
+      } catch (error) {
+        console.error('Failed to fetch booking availability:', error);
+      }
+    };
+
+    fetchAvailability();
+    return () => {
+      isActive = false;
+    };
+  }, [room.id]);
+
   const triggerShake = () => {
     setShake(false);
     setTimeout(() => setShake(true), 50);
@@ -39,6 +123,7 @@ export function BookingForm({
   const validate = () => {
     const errors: string[] = [];
     const invalid: Record<string, boolean> = {};
+    const blockedDateSet = new Set(blockedDates);
     if (!formData.firstName.trim()) {
       errors.push('First name is required');
       invalid.firstName = true;
@@ -60,6 +145,20 @@ export function BookingForm({
     }
     if (!formData.checkOut) {
       errors.push('Check-out date is required');
+      invalid.checkOut = true;
+    }
+    if (formData.checkIn && formData.checkOut && formData.checkOut <= formData.checkIn) {
+      errors.push('Check-out date must be after check-in date');
+      invalid.checkIn = true;
+      invalid.checkOut = true;
+    }
+    if (
+      formData.checkIn &&
+      formData.checkOut &&
+      rangeContainsBlockedDate(formData.checkIn, formData.checkOut, blockedDateSet)
+    ) {
+      errors.push('Selected dates are unavailable. Please choose a different date range.');
+      invalid.checkIn = true;
       invalid.checkOut = true;
     }
     if (!formData.cardNumber) {
@@ -192,10 +291,22 @@ export function BookingForm({
         </h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <CalendarPopover label="Check In *" value={formData.checkIn} onChange={(val) => handleDateChange('checkIn', val)} minDate={new Date().toISOString().split('T')[0]} />
+            <CalendarPopover
+              label="Check In *"
+              value={formData.checkIn}
+              onChange={(val) => handleDateChange('checkIn', val)}
+              minDate={new Date().toISOString().split('T')[0]}
+              disabledDates={blockedDates}
+            />
           </div>
           <div>
-            <CalendarPopover label="Check Out *" value={formData.checkOut} onChange={(val) => handleDateChange('checkOut', val)} minDate={formData.checkIn || new Date().toISOString().split('T')[0]} />
+            <CalendarPopover
+              label="Check Out *"
+              value={formData.checkOut}
+              onChange={(val) => handleDateChange('checkOut', val)}
+              minDate={formData.checkIn || new Date().toISOString().split('T')[0]}
+              disabledDates={blockedDates}
+            />
           </div>
         </div>
       </div>

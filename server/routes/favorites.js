@@ -10,6 +10,9 @@ const { protect, studentOnly } = require('../middleware/auth');
 router.get('/', protect, studentOnly, async (req, res) => {
     try {
         const student = await Student.findOne({ userId: req.user._id });
+        if (!student) {
+            return res.status(404).json({ success: false, message: 'Student profile not found' });
+        }
 
         const favorites = await Favorite.find({ studentId: student._id })
             .populate('propertyId')
@@ -32,6 +35,9 @@ router.post('/', protect, studentOnly, async (req, res) => {
     try {
         const { propertyId } = req.body;
         const student = await Student.findOne({ userId: req.user._id });
+        if (!student) {
+            return res.status(404).json({ success: false, message: 'Student profile not found' });
+        }
 
         // Check if already favorited
         const existing = await Favorite.findOne({
@@ -70,6 +76,9 @@ router.post('/', protect, studentOnly, async (req, res) => {
 router.delete('/:propertyId', protect, studentOnly, async (req, res) => {
     try {
         const student = await Student.findOne({ userId: req.user._id });
+        if (!student) {
+            return res.status(404).json({ success: false, message: 'Student profile not found' });
+        }
 
         await Favorite.findOneAndDelete({
             studentId: student._id,

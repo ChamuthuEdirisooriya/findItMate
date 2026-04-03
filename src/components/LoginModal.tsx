@@ -31,7 +31,7 @@ type ModalView =
   'landlord-login' |
   'student-signup' |
   'landlord-signup' |
-  'landlord-signup';
+  'forgot-password';
 interface LoginModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -49,7 +49,7 @@ export function LoginModal({
   );
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [_isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   // Validation State
   const [formErrors, setFormErrors] = useState<string[]>([]);
   const [invalidFields, setInvalidFields] = useState<Record<string, boolean>>(
@@ -66,7 +66,6 @@ export function LoginModal({
   const [studentSignupName, setStudentSignupName] = useState('');
   const [studentSignupEmail, setStudentSignupEmail] = useState('');
   const [studentSignupPhone, setStudentSignupPhone] = useState('');
-  const [studentSignupNIC, setStudentSignupNIC] = useState('');
   const [studentSignupPassword, setStudentSignupPassword] = useState('');
   const [studentSignupConfirmPassword, setStudentSignupConfirmPassword] =
     useState('');
@@ -79,6 +78,10 @@ export function LoginModal({
   const [landlordSignupPassword, setLandlordSignupPassword] = useState('');
   const [landlordSignupConfirmPassword, setLandlordSignupConfirmPassword] =
     useState('');
+  // Forgot password state
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [forgotMessage, setForgotMessage] = useState('');
+  const [forgotReturnView, setForgotReturnView] = useState<ModalView>('student-login');
   // Reset to default view when modal opens
   useEffect(() => {
     if (isOpen) {
@@ -134,8 +137,14 @@ export function LoginModal({
     try {
       const response = await authAPI.login({ email: studentLoginEmail, password: studentLoginPassword });
       if (response.success && response.data) {
-        setAuthToken(response.data.token);
         const userData = response.data.user;
+        if (userData.userType !== 'student') {
+          setFormErrors(['This account is not registered as a student. Please use landlord login.']);
+          setInvalidFields({ email: true, password: true });
+          triggerShake();
+          return;
+        }
+        setAuthToken(response.data.token);
         onLogin({
           id: userData._id,
           name: userData.name,
@@ -181,8 +190,14 @@ export function LoginModal({
     try {
       const response = await authAPI.login({ email: landlordLoginEmail, password: landlordLoginPassword });
       if (response.success && response.data) {
-        setAuthToken(response.data.token);
         const userData = response.data.user;
+        if (userData.userType !== 'landlord') {
+          setFormErrors(['This account is not registered as a landlord. Please use student login.']);
+          setInvalidFields({ email: true, password: true });
+          triggerShake();
+          return;
+        }
+        setAuthToken(response.data.token);
         onLogin({
           id: userData._id,
           name: userData.name,
@@ -225,13 +240,6 @@ export function LoginModal({
       errors.push('Please enter a valid Sri Lankan phone number');
       invalid.phone = true;
     }
-    if (!studentSignupNIC) {
-      errors.push('NIC number is required');
-      invalid.nic = true;
-    } else if (!validateNIC(studentSignupNIC)) {
-      errors.push('Please enter a valid NIC number');
-      invalid.nic = true;
-    }
     if (!studentSignupPassword) {
       errors.push('Password is required');
       invalid.password = true;
@@ -256,7 +264,6 @@ export function LoginModal({
         password: studentSignupPassword,
         name: studentSignupName,
         phone: studentSignupPhone,
-        nic: studentSignupNIC,
         userType: 'student'
       });
       if (response.success && response.data) {
@@ -550,11 +557,21 @@ export function LoginModal({
 
               <button
                 type="submit"
-                className="w-full bg-[#3E2723] text-white py-4 rounded-xl font-medium hover:bg-[#2D1B18] transition-colors flex items-center justify-center gap-2">
+                disabled={isLoading}
+                className="w-full bg-[#3E2723] text-white py-4 rounded-xl font-medium hover:bg-[#2D1B18] transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
 
-                Sign In
-                <ArrowRight className="h-5 w-5" />
+                {isLoading ? 'Signing In...' : 'Sign In'}
+                {!isLoading && <ArrowRight className="h-5 w-5" />}
               </button>
+
+              <div className="text-center text-sm">
+                <button
+                  type="button"
+                  onClick={() => { setForgotReturnView('student-login'); setForgotMessage(''); setCurrentView('forgot-password'); }}
+                  className="text-[#795548] hover:text-[#3E2723] hover:underline">
+                  Forgot password?
+                </button>
+              </div>
 
               <div className="text-center text-sm">
                 <span className="text-[#795548]">New to FindItMate?</span>{' '}
@@ -693,11 +710,21 @@ export function LoginModal({
 
               <button
                 type="submit"
-                className="w-full bg-[#3E2723] text-white py-4 rounded-xl font-medium hover:bg-[#2D1B18] transition-colors flex items-center justify-center gap-2">
+                disabled={isLoading}
+                className="w-full bg-[#3E2723] text-white py-4 rounded-xl font-medium hover:bg-[#2D1B18] transition-colors flex items-center justify-center gap-2 disabled:opacity-50">
 
-                Sign In
-                <ArrowRight className="h-5 w-5" />
+                {isLoading ? 'Signing In...' : 'Sign In'}
+                {!isLoading && <ArrowRight className="h-5 w-5" />}
               </button>
+
+              <div className="text-center text-sm">
+                <button
+                  type="button"
+                  onClick={() => { setForgotReturnView('landlord-login'); setForgotMessage(''); setCurrentView('forgot-password'); }}
+                  className="text-[#795548] hover:text-[#3E2723] hover:underline">
+                  Forgot password?
+                </button>
+              </div>
 
               <div className="text-center text-sm">
                 <span className="text-[#795548]">New to FindItMate?</span>{' '}
@@ -798,36 +825,19 @@ export function LoginModal({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-medium text-[#3E2723] mb-2">
-                    Phone Number <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <Phone className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#795548]" />
-                    <input
-                      type="tel"
-                      value={studentSignupPhone}
-                      onChange={(e) => setStudentSignupPhone(e.target.value)}
-                      placeholder="+94 77..."
-                      className={getInputClass('phone')} />
+              <div>
+                <label className="block text-sm font-medium text-[#3E2723] mb-2">
+                  Phone Number <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <Phone className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#795548]" />
+                  <input
+                    type="tel"
+                    value={studentSignupPhone}
+                    onChange={(e) => setStudentSignupPhone(e.target.value)}
+                    placeholder="+94 77..."
+                    className={getInputClass('phone')} />
 
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-medium text-[#3E2723] mb-2">
-                    NIC Number <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <CreditCard className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#795548]" />
-                    <input
-                      type="text"
-                      value={studentSignupNIC}
-                      onChange={(e) => setStudentSignupNIC(e.target.value)}
-                      placeholder="199012345678"
-                      className={getInputClass('nic')} />
-
-                  </div>
                 </div>
               </div>
 
@@ -890,10 +900,11 @@ export function LoginModal({
 
               <button
                 type="submit"
-                className="w-full bg-[#D7CCC8] text-[#3E2723] py-4 rounded-xl font-medium hover:bg-[#BCAAA4] transition-colors flex items-center justify-center gap-2 mt-6">
+                disabled={isLoading}
+                className="w-full bg-[#D7CCC8] text-[#3E2723] py-4 rounded-xl font-medium hover:bg-[#BCAAA4] transition-colors flex items-center justify-center gap-2 mt-6 disabled:opacity-50">
 
-                Create Student Account
-                <ArrowRight className="h-5 w-5" />
+                {isLoading ? 'Creating Account...' : 'Create Student Account'}
+                {!isLoading && <ArrowRight className="h-5 w-5" />}
               </button>
 
               <div className="text-center text-sm pt-2">
@@ -914,6 +925,89 @@ export function LoginModal({
       </div>);
 
   }
+  // ==================== FORGOT PASSWORD VIEW ====================
+  if (currentView === 'forgot-password') {
+    const handleForgotSubmit = async (e: React.FormEvent) => {
+      e.preventDefault();
+      setFormErrors([]);
+      if (!forgotEmail || !validateEmail(forgotEmail)) {
+        setFormErrors(['Please enter a valid email address']);
+        triggerShake();
+        return;
+      }
+      setIsLoading(true);
+      try {
+        await authAPI.forgotPassword(forgotEmail);
+        setForgotMessage('If that email is registered, a reset link has been sent. Check your inbox.');
+      } catch {
+        setForgotMessage('If that email is registered, a reset link has been sent. Check your inbox.');
+      } finally {
+        setIsLoading(false);
+      }
+    };
+
+    return (
+      <div
+        className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
+        onClick={handleBackdropClick}>
+        <div className="relative w-full max-w-md bg-white rounded-3xl overflow-hidden shadow-2xl p-8">
+          <CloseButton />
+
+          <div className="text-center mb-6">
+            <div className="w-16 h-16 bg-[#EFEBE9] rounded-2xl flex items-center justify-center mx-auto mb-4">
+              <Lock className="h-8 w-8 text-[#3E2723]" />
+            </div>
+            <h2 className="text-2xl font-bold text-[#3E2723]">Reset Password</h2>
+            <p className="text-[#795548] text-sm mt-2">Enter your email and we'll send you a reset link</p>
+          </div>
+
+          {formErrors.length > 0 && <FormErrorBanner errors={formErrors} />}
+
+          {forgotMessage ? (
+            <div className="space-y-4">
+              <div className="bg-green-50 border border-green-200 rounded-xl p-4 text-green-800 text-sm">
+                {forgotMessage}
+              </div>
+              <button
+                type="button"
+                onClick={() => setCurrentView(forgotReturnView)}
+                className="w-full bg-[#3E2723] text-white py-3 rounded-xl font-medium hover:bg-[#2D1B18] transition-colors">
+                Back to Sign In
+              </button>
+            </div>
+          ) : (
+            <form onSubmit={handleForgotSubmit} className="space-y-4">
+              <div className="relative">
+                <Mail className="absolute left-4 top-1/2 -translate-y-1/2 h-5 w-5 text-[#795548]" />
+                <input
+                  type="email"
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="Enter your email"
+                  className="w-full pl-12 pr-4 py-3 rounded-xl bg-[#FAF9F6] border border-[#E8E0D5] text-[#3E2723] placeholder-[#A1887F] focus:outline-none focus:ring-2 focus:ring-[#795548]"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={isLoading}
+                className="w-full bg-[#3E2723] text-white py-3 rounded-xl font-medium hover:bg-[#2D1B18] transition-colors disabled:opacity-50">
+                {isLoading ? 'Sending...' : 'Send Reset Link'}
+              </button>
+              <div className="text-center text-sm">
+                <button
+                  type="button"
+                  onClick={() => setCurrentView(forgotReturnView)}
+                  className="text-[#795548] hover:text-[#3E2723] hover:underline flex items-center gap-1 mx-auto">
+                  <ArrowLeft className="h-4 w-4" /> Back to Sign In
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </div>
+    );
+  }
+
   // ==================== LANDLORD SIGNUP VIEW ====================
   return (
     <div
@@ -1089,10 +1183,11 @@ export function LoginModal({
 
             <button
               type="submit"
-              className="w-full bg-[#D7CCC8] text-[#3E2723] py-4 rounded-xl font-medium hover:bg-[#BCAAA4] transition-colors flex items-center justify-center gap-2 mt-6">
+              disabled={isLoading}
+              className="w-full bg-[#D7CCC8] text-[#3E2723] py-4 rounded-xl font-medium hover:bg-[#BCAAA4] transition-colors flex items-center justify-center gap-2 mt-6 disabled:opacity-50">
 
-              Create Landlord Account
-              <ArrowRight className="h-5 w-5" />
+              {isLoading ? 'Creating Account...' : 'Create Landlord Account'}
+              {!isLoading && <ArrowRight className="h-5 w-5" />}
             </button>
 
             <div className="text-center text-sm pt-2">
@@ -1112,4 +1207,5 @@ export function LoginModal({
       </div>
     </div>);
 
+  return null;
 }

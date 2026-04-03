@@ -24,20 +24,43 @@ import {
 } from
   'lucide-react';
 import { User as UserType, Review } from '../types';
-import { bookingsAPI, messagesAPI, propertiesAPI } from '../services/api';
+import { bookingsAPI, messagesAPI, paymentsAPI, propertiesAPI } from '../services/api';
+import { getImageUrl } from '../utils/image';
 interface StudentDashboardPageProps {
   user: UserType;
   onNavigate: (page: string) => void;
   onOpenSubscription: () => void;
   onSubmitReview: (review: Review) => void;
 }
-type Tab = 'dashboard' | 'payments' | 'lease' | 'rules' | 'issues';
+type Tab = 'dashboard' | 'upcoming' | 'payments' | 'lease' | 'rules' | 'issues';
 export function StudentDashboardPage({
   user,
   onNavigate,
   onOpenSubscription,
   onSubmitReview
 }: StudentDashboardPageProps) {
+  const getStartOfLocalDay = (value?: string | Date | null) => {
+    if (!value) return null;
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return null;
+    parsed.setHours(0, 0, 0, 0);
+    return parsed;
+  };
+
+  const isBookingExpired = (booking: any, today: Date) => {
+    const checkOut = getStartOfLocalDay(booking?.checkOut);
+    if (!checkOut) return false;
+    return checkOut < today;
+  };
+
+  const getInitials = (name?: string) =>
+    (name || 'Landlord')
+      .split(' ')
+      .map((n) => n[0] || '')
+      .join('')
+      .substring(0, 2)
+      .toUpperCase();
+
   const [activeTab, setActiveTab] = useState<Tab>('dashboard');
   const [isIssueModalOpen, setIsIssueModalOpen] = useState(false);
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false);
@@ -53,76 +76,224 @@ export function StudentDashboardPage({
     }]
   );
   const [rentalData, setRentalData] = useState<any>(null);
+  const [upcomingBookings, setUpcomingBookings] = useState<any[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null);
+  const [hasPendingPayments, setHasPendingPayments] = useState(false);
+
+  const formatCurrency = (value: number) => `LKR ${Number(value || 0).toLocaleString()}`;
+  const formatDateLabel = (value?: string | Date | null) => {
+    if (!value) return 'N/A';
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return 'N/A';
+    return parsed.toLocaleDateString();
+  };
+  const getBookingStatusLabel = (booking: any, today: Date) => {
+    const checkInDate = getStartOfLocalDay(booking?.checkIn);
+    const isFuture = !!checkInDate && checkInDate > today;
+    if (booking?.status === 'pending') return 'Pending Approval';
+    if (isFuture) return 'Upcoming';
+    return 'Active';
+  };
 
   // Fetch data on mount
   useEffect(() => {
     const fetchData = async () => {
       setIsLoading(true);
       try {
-        // 1. Fetch Bookings
-        const bookingsResponse = await bookingsAPI.getAll();
-        if (bookingsResponse.success && bookingsResponse.data && bookingsResponse.data.length > 0) {
-          // Find the active booking (logic can be improved)
-          const activeBooking = bookingsResponse.data.find((b: any) => b.status === 'confirmed' || b.status === 'active');
+        const today = new Date();
+        today.setHours(0, 0, 0, 0);
 
-          if (activeBooking) {
-            // 2. Fetch Property Details (if not fully populated)
-            let property = activeBooking.propertyId;
-            if (typeof property === 'string') {
-              const propResponse = await propertiesAPI.getById(property);
-              if (propResponse.success) property = propResponse.data;
+        const [bookingsResponse, paymentsResponse] = await Promise.all([
+          bookingsAPI.getAll(),
+          paymentsAPI.getMine()
+        ]);
+
+        const allBookings = (bookingsResponse.success && Array.isArray(bookingsResponse.data))
+          ? bookingsResponse.data
+          : [];
+        const activeAndUpcomingBookings = allBookings
+          .filter((b: any) => ['confirmed', 'active', 'pending'].includes(b.status))
+          .filter((b: any) => !isBookingExpired(b, today))
+          .sort((a: any, b: any) => {
+            const aCheckIn = getStartOfLocalDay(a.checkIn);
+            const bCheckIn = getStartOfLocalDay(b.checkIn);
+            const aConfirmed = a.status === 'confirmed';
+            const bConfirmed = b.status === 'confirmed';
+            const aActiveNow = aConfirmed && !!aCheckIn && aCheckIn <= today;
+            const bActiveNow = bConfirmed && !!bCheckIn && bCheckIn <= today;
+
+            if (aActiveNow !== bActiveNow) return aActiveNow ? -1 : 1;
+            if (aConfirmed !== bConfirmed) return aConfirmed ? -1 : 1;
+
+            const aTime = aCheckIn ? aCheckIn.getTime() : Number.MAX_SAFE_INTEGER;
+            const bTime = bCheckIn ? bCheckIn.getTime() : Number.MAX_SAFE_INTEGER;
+            return aTime - bTime;
+          });
+
+        const rawPayments = (paymentsResponse.success && Array.isArray(paymentsResponse.data))
+          ? paymentsResponse.data
+          : [];
+
+        const normalizedPayments = rawPayments
+          .map((payment: any) => {
+            const status = String(payment?.status || 'pending').toLowerCase();
+            const type = String(payment?.type || 'payment').toLowerCase();
+            const sortDate = payment?.paymentDate || payment?.dueDate || payment?.createdAt;
+            const bookingId =
+              (payment?.bookingId && typeof payment.bookingId === 'object'
+                ? payment.bookingId?._id
+                : payment?.bookingId) || null;
+
+            return {
+              id: payment?._id || `${type}-${sortDate}`,
+              bookingId: bookingId ? bookingId.toString() : null,
+              type,
+              typeLabel:
+                type === 'deposit'
+                  ? 'Security Deposit'
+                  : type === 'rent'
+                    ? 'Monthly Rent'
+                    : type === 'refund'
+                      ? 'Refund'
+                      : type,
+              status,
+              amountValue: Number(payment?.amount || 0),
+              amount: formatCurrency(Number(payment?.amount || 0)),
+              date: formatDateLabel(sortDate),
+              description: payment?.description || '',
+              sortTime: new Date(sortDate || payment?.createdAt || 0).getTime()
+            };
+          })
+          .sort((a: any, b: any) => b.sortTime - a.sortTime);
+
+        setHasPendingPayments(normalizedPayments.some((payment: any) => payment.status === 'pending'));
+
+        const propertyCache = new Map<string, any>();
+        const resolveProperty = async (booking: any) => {
+          const bookingProperty = booking?.propertyId;
+          if (bookingProperty && typeof bookingProperty === 'object') {
+            const propertyId = bookingProperty?._id || bookingProperty?.id;
+            if (propertyId) {
+              propertyCache.set(propertyId.toString(), bookingProperty);
             }
+            return bookingProperty;
+          }
 
-            // 3. Construct Rental Data
-            const landlord = property.landlordId || { name: 'Landlord', email: 'landlord@example.com', phone: '0771234567' };
+          const propertyId = bookingProperty?.toString();
+          if (!propertyId) return null;
+          if (propertyCache.has(propertyId)) return propertyCache.get(propertyId);
 
-            setRentalData({
-              property: {
-                id: property._id || property.id,
-                name: property.name,
-                address: `${property.address?.number || ''}, ${property.address?.street || ''}, ${property.address?.city || ''}`,
-                image: property.images?.[0] || '/uploads/default-property.png',
-                status: 'Active',
-                leaseStart: new Date(activeBooking.checkIn).toLocaleDateString(),
-                leaseEnd: new Date(activeBooking.checkOut).toLocaleDateString(),
-                rent: `LKR ${property.price}`,
-                deposit: `LKR ${property.price * 2}`,
-                keyMoney: `LKR ${property.price}`
-              },
-              landlord: {
-                id: landlord._id || landlord.id,
-                name: landlord.name,
-                role: 'Property Owner',
-                phone: landlord.phone || '+94 77 123 4567',
-                email: landlord.email
-              },
-              payments: [] // Mock payments for now
-            });
+          const response = await propertiesAPI.getById(propertyId);
+          if (response.success && response.data) {
+            propertyCache.set(propertyId, response.data);
+            return response.data;
+          }
+          return null;
+        };
 
-            // 4. Fetch Conversation with Landlord
-            const conversationsResponse = await messagesAPI.getConversations();
-            if (conversationsResponse.success && conversationsResponse.data) {
-              // Find conversation with this landlord/property
-              const conversation = conversationsResponse.data.find((c: any) =>
-                c.participants.some((p: any) => (p._id || p) === (landlord._id || landlord.id))
-              );
+        const primaryBooking = activeAndUpcomingBookings[0] || null;
 
-              if (conversation) {
-                setActiveConversationId(conversation._id);
-                // Fetch messages
-                const messagesResponse = await messagesAPI.getMessages(conversation._id);
-                if (messagesResponse.success && messagesResponse.data) {
-                  setChatHistory(messagesResponse.data.map((m: any) => ({
-                    sender: m.sender._id === user.id ? 'student' : 'landlord',
-                    text: m.content
-                  })));
-                }
+        if (primaryBooking) {
+          const property = await resolveProperty(primaryBooking);
+          const landlordSource =
+            (property && typeof property.landlordId === 'object' && property.landlordId) ||
+            (primaryBooking.landlordId && typeof primaryBooking.landlordId === 'object' && primaryBooking.landlordId) ||
+            {};
+
+          const landlordUser = landlordSource.userId && typeof landlordSource.userId === 'object'
+            ? landlordSource.userId
+            : null;
+
+          const landlordUserId =
+            landlordUser?._id ||
+            landlordSource.userId ||
+            landlordSource._id ||
+            landlordSource.id ||
+            null;
+
+          const monthlyRent = Number(property?.rent ?? property?.price ?? 0);
+
+          setRentalData({
+            bookingId: primaryBooking._id,
+            property: {
+              id: property?._id || property?.id || primaryBooking.propertyId,
+              name: property?.title || property?.name || 'Untitled Property',
+              address:
+                typeof property?.address === 'string'
+                  ? property.address
+                  : `${property?.address?.number || ''} ${property?.address?.street || ''} ${property?.address?.city || ''}`.trim() || 'Address not available',
+              image: getImageUrl((property?.images?.[0]?.url || property?.images?.[0]) || '/uploads/default-property.png'),
+              status: getBookingStatusLabel(primaryBooking, today),
+              leaseStart: formatDateLabel(primaryBooking.checkIn),
+              leaseEnd: formatDateLabel(primaryBooking.checkOut),
+              rent: formatCurrency(monthlyRent),
+              deposit: formatCurrency(Number(property?.deposit) || monthlyRent * 2)
+            },
+            landlord: {
+              id: landlordUserId,
+              name: landlordUser?.name || landlordSource.name || 'Landlord',
+              role: 'Property Owner',
+              phone: landlordUser?.phone || landlordSource.phone || '+94 77 123 4567',
+              email: landlordUser?.email || landlordSource.email || 'landlord@example.com'
+            },
+            payments: normalizedPayments
+          });
+
+          const conversationsResponse = await messagesAPI.getConversations();
+          if (conversationsResponse.success && conversationsResponse.data) {
+            const conversation = conversationsResponse.data.find((c: any) =>
+              c.participants.some((p: any) =>
+                (p._id || p)?.toString() === landlordUserId?.toString()
+              )
+            );
+
+            if (conversation) {
+              setActiveConversationId(conversation._id);
+              const messagesResponse = await messagesAPI.getMessages(conversation._id);
+              if (messagesResponse.success && messagesResponse.data) {
+                setChatHistory(messagesResponse.data.map((m: any) => ({
+                  sender: ((m.senderId?._id || m.senderId)?.toString() === user.id) ? 'student' : 'landlord',
+                  text: m.content
+                })));
               }
+            } else {
+              setActiveConversationId(null);
             }
           }
+        } else {
+          setRentalData(null);
+          setActiveConversationId(null);
+          setChatHistory([
+            {
+              sender: 'landlord',
+              text: 'Hello! Let me know if you need anything.'
+            }
+          ]);
         }
+
+        const upcomingList = await Promise.all(
+          activeAndUpcomingBookings
+            .filter((booking: any) => {
+              const checkInDate = getStartOfLocalDay(booking.checkIn);
+              const isFuture = !!checkInDate && checkInDate > today;
+              return booking.status === 'pending' || isFuture;
+            })
+            .map(async (booking: any) => {
+              const property = await resolveProperty(booking);
+              return {
+                id: booking._id,
+                status: getBookingStatusLabel(booking, today),
+                checkIn: formatDateLabel(booking.checkIn),
+                checkOut: formatDateLabel(booking.checkOut),
+                propertyName: property?.title || property?.name || 'Untitled Property',
+                propertyImage: getImageUrl((property?.images?.[0]?.url || property?.images?.[0]) || '/uploads/default-property.png'),
+                rent: formatCurrency(Number(property?.rent || 0)),
+                deposit: formatCurrency(Number(property?.deposit || 0))
+              };
+            })
+        );
+        setUpcomingBookings(upcomingList);
       } catch (error) {
         console.error("Error fetching student dashboard data:", error);
       } finally {
@@ -142,7 +313,7 @@ export function StudentDashboardPage({
         const messagesResponse = await messagesAPI.getMessages(activeConversationId);
         if (messagesResponse.success && messagesResponse.data) {
           setChatHistory(messagesResponse.data.map((m: any) => ({
-            sender: m.sender._id === user.id ? 'student' : 'landlord',
+            sender: ((m.senderId?._id || m.senderId)?.toString() === user.id) ? 'student' : 'landlord',
             text: m.content
           })));
         }
@@ -157,6 +328,10 @@ export function StudentDashboardPage({
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!chatMessage.trim() || !rentalData) return;
+    if (!rentalData?.landlord?.id) {
+      alert('Landlord profile is not fully loaded yet. Please refresh and try again.');
+      return;
+    }
 
     // Optimistic update
     const newMessage = { sender: 'student', text: chatMessage };
@@ -176,8 +351,8 @@ export function StudentDashboardPage({
           propertyId: rentalData.property.id,
           content: newMessage.text
         });
-        if (response.success && response.data) {
-          setActiveConversationId((response.data as any).conversationId);
+        if (response.success) {
+          setActiveConversationId((response as any).conversationId || (response.data as any)?.conversationId);
         }
       }
     } catch (error) {
@@ -223,7 +398,7 @@ export function StudentDashboardPage({
     );
   }
 
-  if (!rentalData) {
+  if (!rentalData && upcomingBookings.length === 0) {
     return (
       <div className="min-h-screen bg-[#F5F0E8] pb-12">
         <div className="bg-[#F5F0E8] border-b border-[#E8E0D5]">
@@ -254,6 +429,17 @@ export function StudentDashboardPage({
       </div>
     );
   }
+
+  const paymentRows = rentalData?.payments || [];
+  const totalDepositPaid = paymentRows
+    .filter((payment: any) => payment.type === 'deposit' && payment.status === 'completed')
+    .reduce((sum: number, payment: any) => sum + Number(payment.amountValue || 0), 0);
+  const totalRentPending = paymentRows
+    .filter((payment: any) => payment.type === 'rent' && payment.status === 'pending')
+    .reduce((sum: number, payment: any) => sum + Number(payment.amountValue || 0), 0);
+  const totalRefunds = paymentRows
+    .filter((payment: any) => payment.type === 'refund')
+    .reduce((sum: number, payment: any) => sum + Number(payment.amountValue || 0), 0);
 
   return (
     <div className="min-h-screen bg-[#F5F0E8] pb-12">
@@ -432,6 +618,13 @@ export function StudentDashboardPage({
                 Dashboard
               </button>
               <button
+                onClick={() => setActiveTab('upcoming')}
+                className={`flex-1 min-w-[120px] flex items-center justify-center gap-2 py-3 rounded-full text-sm font-medium transition-all ${activeTab === 'upcoming' ? 'bg-[#3E2723] text-white shadow-sm' : 'text-[#5D4037] hover:bg-[#F5F0E8]'}`}>
+
+                <Calendar className="h-4 w-4" />
+                Upcoming
+              </button>
+              <button
                 onClick={() => setActiveTab('payments')}
                 className={`flex-1 min-w-[100px] flex items-center justify-center gap-2 py-3 rounded-full text-sm font-medium transition-all ${activeTab === 'payments' ? 'bg-[#3E2723] text-white shadow-sm' : 'text-[#5D4037] hover:bg-[#F5F0E8]'}`}>
 
@@ -467,7 +660,7 @@ export function StudentDashboardPage({
               {activeTab === 'dashboard' &&
                 <div>
                   <h2 className="text-xl font-bold text-[#3E2723] mb-6">
-                    Welcome, {user.name.split(' ')[0]}!
+                    Welcome, {(user.name || 'Student').split(' ')[0]}!
                   </h2>
 
                   {/* Quick Stats */}
@@ -533,7 +726,7 @@ export function StudentDashboardPage({
                   <h3 className="font-bold text-[#3E2723] mb-4">Your Landlord</h3>
                   <div className="flex items-center gap-4 p-4 bg-[#FAF9F6] rounded-xl border border-[#E8E0D5]">
                     <div className="w-12 h-12 rounded-full bg-[#3E2723] flex items-center justify-center text-white font-bold">
-                      {rentalData.landlord.name.split(' ').map((n: string) => n[0]).join('')}
+                      {getInitials(rentalData.landlord.name)}
                     </div>
                     <div className="flex-1">
                       <div className="font-bold text-[#3E2723]">{rentalData.landlord.name}</div>
@@ -545,6 +738,56 @@ export function StudentDashboardPage({
                       Message
                     </button>
                   </div>
+                </div>
+              }
+
+              {/* UPCOMING TAB */}
+              {activeTab === 'upcoming' &&
+                <div>
+                  <h2 className="text-xl font-bold text-[#3E2723] mb-6">
+                    Upcoming Bookings
+                  </h2>
+
+                  {upcomingBookings.length === 0 ? (
+                    <div className="text-center py-14 border border-dashed border-[#E8E0D5] rounded-2xl">
+                      <Calendar className="h-10 w-10 text-[#A1887F] mx-auto mb-3" />
+                      <h3 className="text-[#3E2723] font-bold mb-1">No upcoming bookings</h3>
+                      <p className="text-sm text-[#795548]">You can reserve future stays from the room page.</p>
+                    </div>
+                  ) : (
+                    <div className="space-y-4">
+                      {upcomingBookings.map((booking: any) => (
+                        <div
+                          key={booking.id}
+                          className="p-4 rounded-2xl border border-[#E8E0D5] bg-[#FAF9F6] flex flex-col sm:flex-row sm:items-center gap-4"
+                        >
+                          <img
+                            src={booking.propertyImage}
+                            alt={booking.propertyName}
+                            className="w-full sm:w-28 h-24 object-cover rounded-xl"
+                          />
+                          <div className="flex-1">
+                            <div className="flex flex-wrap items-center gap-2 mb-2">
+                              <h3 className="font-bold text-[#3E2723]">{booking.propertyName}</h3>
+                              <span className={`px-2 py-1 rounded-full text-[10px] font-bold uppercase ${
+                                booking.status === 'Pending Approval'
+                                  ? 'bg-amber-100 text-amber-700'
+                                  : 'bg-blue-100 text-blue-700'
+                              }`}>
+                                {booking.status}
+                              </span>
+                            </div>
+                            <p className="text-sm text-[#795548] mb-1">
+                              {booking.checkIn} - {booking.checkOut}
+                            </p>
+                            <p className="text-xs text-[#5D4037]">
+                              Rent: {booking.rent} | Deposit: {booking.deposit}
+                            </p>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                 </div>
               }
 
@@ -590,14 +833,6 @@ export function StudentDashboardPage({
                     </div>
                     <div>
                       <div className="text-sm text-[#795548] mb-1">
-                        Key Money
-                      </div>
-                      <div className="font-bold text-[#3E2723] text-lg">
-                        {rentalData.property.keyMoney}
-                      </div>
-                    </div>
-                    <div>
-                      <div className="text-sm text-[#795548] mb-1">
                         Lease Status
                       </div>
                       <span className="inline-block px-3 py-1 bg-green-500 text-white text-xs font-bold rounded-full">
@@ -622,8 +857,12 @@ export function StudentDashboardPage({
                     <h2 className="text-xl font-bold text-[#3E2723]">
                       Payment History
                     </h2>
-                    <button className="text-xs font-medium text-[#2E7D32] bg-green-50 border border-green-200 px-3 py-1 rounded-full">
-                      All Payments Up to Date
+                    <button className={`text-xs font-medium px-3 py-1 rounded-full border ${
+                      hasPendingPayments
+                        ? 'text-amber-700 bg-amber-50 border-amber-200'
+                        : 'text-[#2E7D32] bg-green-50 border-green-200'
+                    }`}>
+                      {hasPendingPayments ? 'Pending Payments' : 'All Payments Up to Date'}
                     </button>
                   </div>
 
@@ -642,22 +881,33 @@ export function StudentDashboardPage({
                         Deposit Paid
                       </div>
                       <div className="font-bold text-[#3E2723]">
-                        {rentalData.property.deposit}
+                        {formatCurrency(totalDepositPaid)}
                       </div>
                     </div>
                     <div className="bg-[#F5F0E8] p-4 rounded-xl text-center">
                       <div className="text-xs text-[#795548] mb-1">
-                        Key Money
+                        Rent Pending
                       </div>
                       <div className="font-bold text-[#3E2723]">
-                        {rentalData.property.keyMoney}
+                        {formatCurrency(totalRentPending)}
                       </div>
                     </div>
                   </div>
 
+                  {totalRefunds > 0 && (
+                    <div className="mb-6 p-3 rounded-xl border border-green-100 bg-green-50 text-sm text-green-700">
+                      Total refunds received: <span className="font-bold">{formatCurrency(totalRefunds)}</span>
+                    </div>
+                  )}
+
                   {/* Payment List */}
                   <div className="space-y-4">
-                    {rentalData.payments.map((payment: any) =>
+                    {paymentRows.length === 0 && (
+                      <div className="text-center py-12 border border-dashed border-[#E8E0D5] rounded-2xl text-[#795548]">
+                        No payment records yet.
+                      </div>
+                    )}
+                    {paymentRows.map((payment: any) =>
                       <div
                         key={payment.id}
                         className="flex items-center justify-between p-4 bg-[#F5F0E8] rounded-xl border border-[#E8E0D5]">
@@ -668,10 +918,11 @@ export function StudentDashboardPage({
                           </div>
                           <div>
                             <div className="font-bold text-[#3E2723]">
-                              {payment.type}
+                              {payment.typeLabel}
                             </div>
                             <div className="text-xs text-[#795548]">
                               {payment.date}
+                              {payment.description ? ` | ${payment.description}` : ''}
                             </div>
                           </div>
                         </div>
@@ -679,7 +930,15 @@ export function StudentDashboardPage({
                           <div className="font-bold text-[#3E2723]">
                             {payment.amount}
                           </div>
-                          <div className="inline-block px-2 py-0.5 bg-[#2E7D32] text-white text-[10px] font-bold rounded-full uppercase">
+                          <div className={`inline-block px-2 py-0.5 text-[10px] font-bold rounded-full uppercase ${
+                            payment.status === 'completed'
+                              ? 'bg-[#2E7D32] text-white'
+                              : payment.status === 'pending'
+                                ? 'bg-amber-100 text-amber-700'
+                                : payment.status === 'refunded'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : 'bg-gray-200 text-gray-700'
+                          }`}>
                             {payment.status}
                           </div>
                         </div>

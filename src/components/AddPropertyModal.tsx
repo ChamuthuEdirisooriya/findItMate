@@ -1,9 +1,8 @@
-import React, {
+import {
   useCallback,
   useEffect,
   useState,
-  useRef,
-  Fragment } from
+  useRef } from
 'react';
 import {
   X,
@@ -11,14 +10,11 @@ import {
   User,
   Check,
   MapPin,
-  ChevronRight,
-  ChevronLeft,
   BedDouble,
   Sofa,
   UtensilsCrossed,
   ShieldCheck,
-  Building,
-  Sparkles } from
+  Building } from
 'lucide-react';
 import { MapContainer, TileLayer, Marker, useMapEvents } from 'react-leaflet';
 import L from 'leaflet';
@@ -203,11 +199,6 @@ export function AddPropertyModal({
     resetForm();
     onClose();
   };
-  const handleBackdropClick = (e: React.MouseEvent) => {
-    if (e.target === e.currentTarget) {
-      handleClose();
-    }
-  };
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (title && address && rent && deposit) {
@@ -276,8 +267,7 @@ export function AddPropertyModal({
   if (!isOpen) return null;
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm"
-      onClick={handleBackdropClick}>
+      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
 
       <div className="relative w-full max-w-3xl bg-[#F5F0E8] rounded-3xl overflow-hidden shadow-2xl max-h-[90vh] overflow-y-auto">
         {/* Header */}

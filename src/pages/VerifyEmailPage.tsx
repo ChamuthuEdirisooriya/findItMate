@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { CheckCircle, XCircle, Loader, ArrowRight } from 'lucide-react';
 import { authAPI, setAuthToken } from '../services/api';
 import { User } from '../types';
@@ -27,14 +27,15 @@ export function VerifyEmailPage({ onNavigate, onLoginSuccess }: VerifyEmailPageP
             try {
                 const response = await authAPI.verifyEmail(token);
                 if (response.success && response.data) {
+                    const responseData = response.data;
                     setStatus('success');
                     setMessage('Email verified successfully! You are now logged in.');
 
                     // Auto-login logic
-                    setAuthToken(response.data.token);
+                    setAuthToken(responseData.token);
                     if (onLoginSuccess) {
                         // Construct user object safely
-                        const userData = response.data.user;
+                        const userData = responseData.user;
                         onLoginSuccess({
                             id: userData._id || userData.id,
                             name: userData.name,
@@ -46,7 +47,7 @@ export function VerifyEmailPage({ onNavigate, onLoginSuccess }: VerifyEmailPageP
 
                     // Redirect after short delay
                     setTimeout(() => {
-                        const userType = response.data.user.userType;
+                        const userType = responseData.user.userType;
                         if (userType === 'student') onNavigate('student-dashboard');
                         else if (userType === 'landlord') onNavigate('landlord-dashboard');
                         else onNavigate('home');

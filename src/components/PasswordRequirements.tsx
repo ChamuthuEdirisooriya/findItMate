@@ -1,4 +1,3 @@
-import React from 'react';
 import { Check, Circle } from 'lucide-react';
 import { getPasswordRequirements } from '../utils/validation';
 interface PasswordRequirementsProps {

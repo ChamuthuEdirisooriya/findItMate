@@ -27,6 +27,7 @@ import { PropertyDetailModal } from '../components/landlord/PropertyDetailModal'
 import { EditPropertyModal } from '../components/landlord/EditPropertyModal';
 import { AllListingsModal } from '../components/landlord/AllListingsModal';
 import { propertiesAPI, bookingsAPI, messagesAPI, uploadAPI } from '../services/api';
+import { getImageUrl } from '../utils/image';
 interface LandlordDashboardPageProps {
   user: User;
   isVerified: boolean;
@@ -40,11 +41,15 @@ interface Tenant {
   userId: string;
   name: string;
   avatar: string;
-  status: 'occupying' | 'requested' | 'pending-tour';
+  status: 'occupying' | 'upcoming' | 'requested' | 'pending-tour';
+  occupancyState?: 'current' | 'upcoming';
   since?: string;
   date?: string;
   email: string;
+  phone?: string;
   propertyName?: string;
+  leaseStart?: string;
+  bookingPeriod?: string;
   messages: {
     sender: 'landlord' | 'student';
     text: string;
@@ -67,6 +72,8 @@ export function LandlordDashboardPage({
   const [isAddPropertyOpen, setIsAddPropertyOpen] = useState(false);
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null);
+  const [selectedTenantProfile, setSelectedTenantProfile] = useState<Tenant | null>(null);
+  const [isTenantProfileOpen, setIsTenantProfileOpen] = useState(false);
   const [chatMessage, setChatMessage] = useState('');
   const [activeConversation, setActiveConversation] = useState<
     {
@@ -82,16 +89,12 @@ export function LandlordDashboardPage({
   const [editingProperty, setEditingProperty] = useState<any>(null);
   // All Listings Modal State
   const [isAllListingsOpen, setIsAllListingsOpen] = useState(false);
-  // Calculate review stats
-  const averageRating =
-    reviews.length > 0 ?
-      (
-        reviews.reduce((acc, r) => acc + r.rating, 0) / reviews.length).
-        toFixed(1) :
-      '0.0';
   // Reusable function to refresh property list from API
   const refreshProperties = async () => {
     try {
+      const today = new Date();
+      today.setHours(0, 0, 0, 0);
+
       // Use getAll with no filters - the backend getByLandlord needs landlord._id, not user.id
       // We'll fetch all and filter client-side, or better yet fix the backend
       const propertiesResponse = await propertiesAPI.getByLandlord(user.id);
@@ -102,35 +105,62 @@ export function LandlordDashboardPage({
 
       const propertyWithTenants = propertiesData.map((prop: any) => {
         const propBookings = bookingsData.filter((b: any) =>
-          (b.propertyId?._id === prop._id || b.propertyId === prop._id) && b.status !== 'cancelled'
+          (b.propertyId?._id?.toString() === prop._id?.toString() || b.propertyId?.toString() === prop._id?.toString()) &&
+          ['pending', 'confirmed'].includes(b.status) &&
+          (() => {
+            if (!b.checkOut) return true;
+            const checkOutDate = new Date(b.checkOut);
+            if (Number.isNaN(checkOutDate.getTime())) return true;
+            checkOutDate.setHours(0, 0, 0, 0);
+            return checkOutDate >= today;
+          })()
         );
 
-        const tenants = propBookings.map((b: any) => ({
-          id: b._id,
-          userId: b.user?._id || b.userId || 'unknown',
-          name: b.guestName || 'Unknown User',
-          avatar: (b.guestName || 'U').charAt(0).toUpperCase(),
-          status: b.status === 'confirmed' ? 'occupying' : 'requested',
-          since: new Date(b.createdAt).toLocaleDateString(),
-          email: b.guestEmail || '',
-          propertyName: prop.title,
-          rentStatus: 'paid',
-          rentAmount: prop.rent,
-          dueDate: '5th',
-          leaseEnd: b.checkOut ? new Date(b.checkOut).toLocaleDateString() : 'N/A',
-          messages: []
-        }));
+        const tenants = propBookings.map((b: any) => {
+          const checkInDate = b.checkIn ? new Date(b.checkIn) : null;
+          const checkOutDate = b.checkOut ? new Date(b.checkOut) : null;
+          const hasValidCheckIn = !!checkInDate && !Number.isNaN(checkInDate.getTime());
+          const hasValidCheckOut = !!checkOutDate && !Number.isNaN(checkOutDate.getTime());
+          const isUpcomingConfirmed = b.status === 'confirmed' && hasValidCheckIn && checkInDate > today;
+          const status = b.status === 'pending' ? 'requested' : isUpcomingConfirmed ? 'upcoming' : 'occupying';
+          const leaseStart = hasValidCheckIn ? checkInDate.toLocaleDateString() : 'N/A';
+          const leaseEnd = hasValidCheckOut ? checkOutDate.toLocaleDateString() : 'N/A';
+
+          return {
+            id: b._id,
+            userId: b.studentId?.userId?._id || b.studentId?.userId || b.userId || 'unknown',
+            name: b.studentId?.userId?.name || b.guestName || 'Unknown User',
+            avatar: (b.studentId?.userId?.name || b.guestName || 'U').charAt(0).toUpperCase(),
+            status,
+            occupancyState: status === 'occupying' ? 'current' : status === 'upcoming' ? 'upcoming' : undefined,
+            since: new Date(b.createdAt).toLocaleDateString(),
+            email: b.studentId?.userId?.email || b.guestEmail || '',
+            phone: b.studentId?.userId?.phone || b.guestPhone || '',
+            propertyName: prop.title,
+            rentStatus: status === 'occupying' ? 'paid' : 'pending',
+            rentAmount: `LKR ${Number(prop.rent || 0).toLocaleString()}`,
+            dueDate: hasValidCheckIn ? checkInDate.toLocaleDateString() : 'N/A',
+            leaseStart,
+            leaseEnd,
+            bookingPeriod: `${leaseStart} - ${leaseEnd}`,
+            messages: []
+          };
+        });
+
+        const locationLabel = prop.location?.city || prop.address || '';
 
         return {
           ...prop,
           id: prop._id,
           name: prop.title,
           tenants,
-          location: prop.location?.city || prop.address || '',
-          image: prop.images && prop.images.length > 0
-            ? (typeof prop.images[0] === 'string' ? prop.images[0] : prop.images[0]?.url || '/uploads/default-property.png')
-            : '/uploads/default-property.png',
-          price: prop.rent,
+          locationLabel,
+          image: getImageUrl(
+            prop.images && prop.images.length > 0
+              ? (typeof prop.images[0] === 'string' ? prop.images[0] : prop.images[0]?.url || '/uploads/default-property.png')
+              : '/uploads/default-property.png'
+          ),
+          price: Number(prop.rent || 0),
           rating: prop.rating || 0,
           reviews: prop.reviewCount || 0,
           tags: prop.amenities || [],
@@ -174,6 +204,14 @@ export function LandlordDashboardPage({
         imageUrls = ['/uploads/default-property.png'];
       }
 
+      const addressParts = (property.address || '')
+        .split(',')
+        .map((part: string) => part.trim())
+        .filter(Boolean);
+      const derivedCity = addressParts.length > 1
+        ? addressParts[addressParts.length - 1]
+        : '';
+
       // 2. Prepare property data matching the Property model schema
       const propertyData: any = {
         title: property.title,
@@ -187,7 +225,7 @@ export function LandlordDashboardPage({
         location: {
           lat: property.lat || 6.9271,
           lng: property.lng || 79.8612,
-          city: property.address?.split(',')[0]?.trim() || 'Colombo'
+          city: derivedCity || 'Colombo'
         },
         estimatedBudget: parseInt(property.totalBudget) || parseInt(property.rent) || 0,
         utilitiesCost: parseInt(property.utilitiesCost) || 0,
@@ -224,7 +262,7 @@ export function LandlordDashboardPage({
       const conversationsResponse = await messagesAPI.getConversations();
       if (conversationsResponse.success && conversationsResponse.data) {
         const conversation = conversationsResponse.data.find((c: any) =>
-          c.participants.some((p: any) => (p._id || p) === tenant.userId)
+          c.participants.some((p: any) => (p._id || p)?.toString() === tenant.userId?.toString())
         );
 
         if (conversation) {
@@ -232,7 +270,7 @@ export function LandlordDashboardPage({
           const messagesResponse = await messagesAPI.getMessages(conversation._id);
           if (messagesResponse.success && messagesResponse.data) {
             setActiveConversation(messagesResponse.data.map((m: any) => ({
-              sender: m.sender._id === user.id ? 'landlord' : 'student',
+              sender: ((m.senderId?._id || m.senderId)?.toString() === user.id) ? 'landlord' : 'student',
               text: m.content
             })));
           }
@@ -242,6 +280,25 @@ export function LandlordDashboardPage({
       }
     } catch (error) {
       console.error("Error fetching conversation", error);
+    }
+  };
+
+  const handleOpenTenantProfile = (tenant: Tenant) => {
+    setSelectedTenantProfile(tenant);
+    setIsTenantProfileOpen(true);
+  };
+
+  const handleBookingDecision = async (tenant: Tenant, nextStatus: 'confirmed' | 'rejected') => {
+    try {
+      const response = await bookingsAPI.update(tenant.id, { status: nextStatus });
+      if (!response.success) {
+        alert(response.message || 'Failed to update booking request.');
+        return;
+      }
+      await refreshProperties();
+    } catch (error) {
+      console.error('Booking decision error:', error);
+      alert('Failed to update booking request.');
     }
   };
 
@@ -267,8 +324,8 @@ export function LandlordDashboardPage({
           // We can find propertyId from selectedTenant if we stored it.
           content: newMessage.text
         });
-        if (response.success && response.data) {
-          setActiveConversationId((response.data as any).conversationId);
+        if (response.success) {
+          setActiveConversationId((response as any).conversationId || (response.data as any)?.conversationId);
         }
       }
     } catch (error) {
@@ -285,7 +342,7 @@ export function LandlordDashboardPage({
         const res = await messagesAPI.getMessages(activeConversationId);
         if (res.success && res.data) {
           setActiveConversation(res.data.map((m: any) => ({
-            sender: m.sender._id === user.id ? 'landlord' : 'student',
+            sender: ((m.senderId?._id || m.senderId)?.toString() === user.id) ? 'landlord' : 'student',
             text: m.content
           })));
         }
@@ -325,6 +382,14 @@ export function LandlordDashboardPage({
         }
       }
 
+      const addressParts = (data.address || editingProperty.address || '')
+        .split(',')
+        .map((part: string) => part.trim())
+        .filter(Boolean);
+      const derivedCity = addressParts.length > 1
+        ? addressParts[addressParts.length - 1]
+        : '';
+
       const updateData: any = {
         title: data.title,
         description: data.description,
@@ -336,7 +401,7 @@ export function LandlordDashboardPage({
         location: {
           lat: data.lat || editingProperty.location?.lat || 6.9271,
           lng: data.lng || editingProperty.location?.lng || 79.8612,
-          city: (data.address || editingProperty.address || '').split(',')[0]?.trim() || 'Colombo'
+          city: derivedCity || editingProperty.location?.city || 'Colombo'
         },
         type: data.type,
         status: data.status
@@ -362,10 +427,23 @@ export function LandlordDashboardPage({
       setEditingProperty(null);
     }
   };
-  const handleDeactivateProperty = (property: any) => {
+  const handleDeactivateProperty = async (property: any) => {
     if (window.confirm(`Are you sure you want to deactivate ${property.name}?`)) {
-      console.log('Deactivate property:', property.id);
-      setIsPropertyModalOpen(false);
+      try {
+        const propertyId = property._id || property.id;
+        const response = await propertiesAPI.update(propertyId, { status: 'inactive' });
+        if (response.success) {
+          await refreshProperties();
+          alert('Property deactivated successfully.');
+        } else {
+          alert(response.message || 'Failed to deactivate property.');
+        }
+      } catch (error) {
+        console.error('Deactivate property error:', error);
+        alert('Failed to deactivate property.');
+      } finally {
+        setIsPropertyModalOpen(false);
+      }
     }
   };
   const handleChatFromModal = (tenant: any) => {
@@ -414,34 +492,26 @@ export function LandlordDashboardPage({
     sort((a: any, b: any) => {
       const order: Record<string, number> = {
         occupying: 1,
-        requested: 2,
-        'pending-tour': 3
+        upcoming: 2,
+        requested: 3,
+        'pending-tour': 4
       };
       return (order[a.status] || 99) - (order[b.status] || 99);
     });
   const activeTenants = allTenants.filter((t) => t.status === 'occupying');
-  // Mock Reports
-  const reports = [
-    {
-      id: 1,
-      type: 'Maintenance',
-      title: 'Leaking Tap in Bathroom',
-      tenant: 'Kavindi Perera',
-      property: 'Modern Single Room',
-      priority: 'Medium',
-      status: 'Pending',
-      date: 'Yesterday'
-    },
-    {
-      id: 2,
-      type: 'Complaint',
-      title: 'Noise from neighbors',
-      tenant: 'Sarah Silva',
-      property: 'Premium Suite',
-      priority: 'Low',
-      status: 'Resolved',
-      date: '3 days ago'
-    }];
+  const landlordReviews = reviews.filter((review) =>
+    properties.some((property) =>
+      property.id?.toString() === review.roomId?.toString() ||
+      property._id?.toString() === review.roomId?.toString() ||
+      property.name === review.propertyName
+    )
+  );
+  const averageRating =
+    landlordReviews.length > 0
+      ? (landlordReviews.reduce((acc, r) => acc + r.rating, 0) / landlordReviews.length).toFixed(1)
+      : '0.0';
+  const totalViews = properties.reduce((acc, property) => acc + Number(property.views || 0), 0);
+  const reports: any[] = [];
 
   if (isLoading) {
     return (
@@ -567,7 +637,7 @@ export function LandlordDashboardPage({
                   <span className="text-green-500 text-xs font-medium">↗</span>
                 </div>
                 <div className="text-3xl font-bold text-[#3E2723] mb-1">
-                  {isVerified ? '3' : '0'}
+                  {properties.length}
                 </div>
                 <div className="text-sm text-[#5D4037]">Total Properties</div>
               </div>
@@ -578,7 +648,7 @@ export function LandlordDashboardPage({
                   <span className="text-green-500 text-xs font-medium">↗</span>
                 </div>
                 <div className="text-3xl font-bold text-[#3E2723] mb-1">
-                  {isVerified ? '1.2k' : '1.2k'}
+                  {totalViews.toLocaleString()}
                 </div>
                 <div className="text-sm text-[#5D4037]">Total Views</div>
               </div>
@@ -666,7 +736,7 @@ export function LandlordDashboardPage({
                         <div className="p-4 flex-1 flex flex-col">
                           <div className="flex items-start gap-2 text-xs text-[#795548] mb-2">
                             <MapPin className="h-3 w-3 mt-0.5" />
-                            {property.location}
+                            {property.locationLabel || property.location?.city || property.address}
                           </div>
                           <h3 className="font-bold text-[#3E2723] text-sm mb-2 line-clamp-1 group-hover:text-[#5D4037] transition-colors">
                             {property.name}
@@ -676,10 +746,10 @@ export function LandlordDashboardPage({
                             <div className="flex items-center justify-between mb-3">
                               <div>
                                 <span className="font-bold text-[#3E2723]">
-                                  {property.price}
+                                  LKR {Number(property.price || 0).toLocaleString()}
                                 </span>
                                 <span className="text-[10px] text-[#795548]">
-                                  {property.period}
+                                  /month
                                 </span>
                               </div>
                             </div>
@@ -749,7 +819,7 @@ export function LandlordDashboardPage({
                       <div
                         key={tenant.id}
                         className="bg-white p-3 rounded-xl border border-[#E8E0D5] hover:border-[#3E2723]/30 transition-colors cursor-pointer group"
-                        onClick={() => handleOpenChat(tenant)}>
+                        onClick={() => handleOpenTenantProfile(tenant)}>
 
                         <div className="flex items-start justify-between mb-2">
                           <div className="flex items-center gap-3">
@@ -758,7 +828,7 @@ export function LandlordDashboardPage({
                                 {tenant.avatar}
                               </div>
                               <div
-                                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${tenant.status === 'occupying' ? 'bg-green-500' : tenant.status === 'requested' ? 'bg-amber-500' : 'bg-blue-500'}`}>
+                                className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full border-2 border-white ${tenant.status === 'occupying' ? 'bg-green-500' : tenant.status === 'requested' ? 'bg-amber-500' : tenant.status === 'upcoming' ? 'bg-blue-500' : 'bg-slate-400'}`}>
                               </div>
                             </div>
                             <div>
@@ -768,18 +838,73 @@ export function LandlordDashboardPage({
                               <p className="text-[10px] text-[#795548] line-clamp-1">
                                 {tenant.propertyName}
                               </p>
+                              <p className="text-[10px] text-[#A1887F]">
+                                {tenant.bookingPeriod || `${tenant.leaseStart || 'N/A'} - ${tenant.leaseEnd || 'N/A'}`}
+                              </p>
                             </div>
                           </div>
+                          <span className={`text-[10px] font-bold uppercase px-2 py-1 rounded-full ${
+                            tenant.status === 'occupying'
+                              ? 'bg-green-100 text-green-700'
+                              : tenant.status === 'requested'
+                                ? 'bg-amber-100 text-amber-700'
+                                : tenant.status === 'upcoming'
+                                  ? 'bg-blue-100 text-blue-700'
+                                  : 'bg-slate-100 text-slate-700'
+                            }`}>
+                            {tenant.status === 'occupying'
+                              ? 'Occupying'
+                              : tenant.status === 'upcoming'
+                                ? 'Upcoming'
+                                : tenant.status === 'requested'
+                                  ? 'Requested'
+                                  : tenant.status}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2 mt-2">
                           <button
-                            className="p-2 rounded-full bg-[#F5F0E8] text-[#3E2723] hover:bg-[#3E2723] hover:text-white transition-colors"
+                            className="flex-1 py-1.5 text-xs rounded-lg border border-[#D7CCC8] text-[#5D4037] hover:bg-[#F5F0E8] transition-colors"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleOpenTenantProfile(tenant);
+                            }}
+                          >
+                            View Profile
+                          </button>
+                          <button
+                            className="flex-1 py-1.5 text-xs rounded-lg bg-[#F5F0E8] text-[#3E2723] hover:bg-[#3E2723] hover:text-white transition-colors"
                             onClick={(e) => {
                               e.stopPropagation();
                               handleOpenChat(tenant);
-                            }}>
-
-                            <MessageCircle className="h-4 w-4" />
+                            }}
+                          >
+                            Message
                           </button>
                         </div>
+
+                        {tenant.status === 'requested' && (
+                          <div className="flex items-center gap-2 mt-2">
+                            <button
+                              className="flex-1 py-1.5 text-xs rounded-lg bg-green-600 text-white hover:bg-green-700 transition-colors"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleBookingDecision(tenant, 'confirmed');
+                              }}
+                            >
+                              Accept
+                            </button>
+                            <button
+                              className="flex-1 py-1.5 text-xs rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleBookingDecision(tenant, 'rejected');
+                              }}
+                            >
+                              Decline
+                            </button>
+                          </div>
+                        )}
                       </div>
                     )}
                   </div>
@@ -917,7 +1042,7 @@ export function LandlordDashboardPage({
                     <div className="flex justify-between text-sm">
                       <span className="text-[#795548]">Lease Period</span>
                       <span className="font-medium text-[#3E2723]">
-                        Jan 2024 - {tenant.leaseEnd}
+                        {tenant.bookingPeriod || `${tenant.leaseStart || 'N/A'} - ${tenant.leaseEnd || 'N/A'}`}
                       </span>
                     </div>
                     <div className="flex justify-between text-sm">
@@ -949,6 +1074,11 @@ export function LandlordDashboardPage({
               Reports & Requests
             </h2>
             <div className="space-y-4">
+              {reports.length === 0 && (
+                <div className="text-center py-10 text-[#795548] border border-dashed border-[#E8E0D5] rounded-xl">
+                  No active reports or requests.
+                </div>
+              )}
               {reports.map((report) =>
                 <div
                   key={report.id}
@@ -1034,7 +1164,7 @@ export function LandlordDashboardPage({
                 </div>
                 <div>
                   <div className="text-3xl font-bold text-[#3E2723]">
-                    {reviews.length}
+                    {landlordReviews.length}
                   </div>
                   <div className="text-sm text-[#795548]">Total Reviews</div>
                 </div>
@@ -1045,7 +1175,7 @@ export function LandlordDashboardPage({
                 </div>
                 <div>
                   <div className="text-3xl font-bold text-[#3E2723]">
-                    {reviews.filter((r) => r.rating >= 4).length}
+                    {landlordReviews.filter((r) => r.rating >= 4).length}
                   </div>
                   <div className="text-sm text-[#795548]">Positive Reviews</div>
                 </div>
@@ -1058,13 +1188,13 @@ export function LandlordDashboardPage({
                 Recent Student Reviews
               </h2>
 
-              {reviews.length === 0 ?
+              {landlordReviews.length === 0 ?
                 <div className="text-center py-12 text-[#795548]">
                   No reviews yet. Encourage your students to leave feedback!
                 </div> :
 
                 <div className="space-y-6">
-                  {reviews.map((review) =>
+                  {landlordReviews.map((review) =>
                     <div
                       key={review.id}
                       className="border-b border-[#F5F5F5] last:border-0 pb-6 last:pb-0">
@@ -1145,6 +1275,107 @@ export function LandlordDashboardPage({
         properties={properties}
         onSelectProperty={handleSelectPropertyFromAll} />
 
+
+      {/* Tenant Profile Modal */}
+      {isTenantProfileOpen && selectedTenantProfile &&
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-sm">
+          <div className="w-full max-w-md bg-white rounded-2xl shadow-2xl border border-[#E8E0D5] overflow-hidden">
+            <div className="p-4 border-b border-[#E8E0D5] flex items-center justify-between bg-[#F5F0E8]">
+              <h3 className="font-bold text-[#3E2723]">Tenant Profile</h3>
+              <button
+                onClick={() => setIsTenantProfileOpen(false)}
+                className="p-1 hover:bg-[#E8E0D5] rounded-full text-[#5D4037]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-full bg-[#3E2723] text-white font-bold flex items-center justify-center">
+                  {selectedTenantProfile.avatar}
+                </div>
+                <div>
+                  <div className="font-bold text-[#3E2723]">{selectedTenantProfile.name}</div>
+                  <div className="text-xs text-[#795548]">{selectedTenantProfile.propertyName}</div>
+                </div>
+              </div>
+
+              <div className="space-y-2 text-sm">
+                <div className="flex justify-between">
+                  <span className="text-[#795548]">Email</span>
+                  <span className="font-medium text-[#3E2723]">{selectedTenantProfile.email || 'N/A'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#795548]">Phone</span>
+                  <span className="font-medium text-[#3E2723]">{selectedTenantProfile.phone || 'N/A'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#795548]">Status</span>
+                  <span className="font-medium text-[#3E2723]">
+                    {selectedTenantProfile.status === 'occupying'
+                      ? 'Occupying'
+                      : selectedTenantProfile.status === 'upcoming'
+                        ? 'Upcoming'
+                        : selectedTenantProfile.status === 'requested'
+                          ? 'Requested'
+                          : selectedTenantProfile.status}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#795548]">Request Date</span>
+                  <span className="font-medium text-[#3E2723]">{selectedTenantProfile.since || 'N/A'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#795548]">Lease Start</span>
+                  <span className="font-medium text-[#3E2723]">{selectedTenantProfile.leaseStart || 'N/A'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#795548]">Lease End</span>
+                  <span className="font-medium text-[#3E2723]">{selectedTenantProfile.leaseEnd || 'N/A'}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-[#795548]">Booking Period</span>
+                  <span className="font-medium text-[#3E2723]">{selectedTenantProfile.bookingPeriod || 'N/A'}</span>
+                </div>
+              </div>
+
+              {selectedTenantProfile.status === 'requested' && (
+                <div className="flex items-center gap-2">
+                  <button
+                    className="flex-1 py-2 text-sm rounded-lg bg-green-600 text-white hover:bg-green-700 transition-colors"
+                    onClick={() => {
+                      handleBookingDecision(selectedTenantProfile, 'confirmed');
+                      setIsTenantProfileOpen(false);
+                    }}
+                  >
+                    Accept Request
+                  </button>
+                  <button
+                    className="flex-1 py-2 text-sm rounded-lg bg-red-600 text-white hover:bg-red-700 transition-colors"
+                    onClick={() => {
+                      handleBookingDecision(selectedTenantProfile, 'rejected');
+                      setIsTenantProfileOpen(false);
+                    }}
+                  >
+                    Decline
+                  </button>
+                </div>
+              )}
+
+              <button
+                className="w-full py-2.5 rounded-lg bg-[#3E2723] text-white hover:bg-[#2D1B18] transition-colors text-sm"
+                onClick={async () => {
+                  setIsTenantProfileOpen(false);
+                  await handleOpenChat(selectedTenantProfile);
+                }}
+              >
+                Message Tenant
+              </button>
+            </div>
+          </div>
+        </div>
+      }
 
       {/* Chat Modal */}
       {isChatOpen && selectedTenant &&

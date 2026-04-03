@@ -1,9 +1,8 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { X, UserPlus, Mail, Lock, User, Shield, Phone, CreditCard, ArrowRight } from 'lucide-react';
 import { FormErrorBanner } from '../FormErrorBanner';
 import { PasswordRequirements } from '../PasswordRequirements';
 import { validateEmail, validateSriLankanPhone, validateNIC, validatePassword } from '../../utils/validation';
-import { authAPI } from '../../services/api';
 interface CreateUserModalProps {
   isOpen: boolean;
   onClose: () => void;

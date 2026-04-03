@@ -1,4 +1,3 @@
-import React from 'react';
 import { X, MapPin, Star, Users, DollarSign, CheckCircle } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Popup } from 'react-leaflet';
 import L from 'leaflet';
@@ -82,7 +81,7 @@ export function ViewPropertyModal({
                 <div className="text-3xl font-bold text-white">
                   ${data.price}
                 </div>
-                <div className="text-sm text-gray-400">per night</div>
+                <div className="text-sm text-gray-400">per month</div>
               </div>
             </div>
           </div>

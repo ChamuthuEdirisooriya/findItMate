@@ -3,6 +3,15 @@ const router = express.Router();
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const { protect } = require('../middleware/auth');
+
+const ALLOWED_UPLOAD_TYPES = {
+    'image/jpeg': ['.jpg', '.jpeg'],
+    'image/png': ['.png'],
+    'image/gif': ['.gif'],
+    'image/webp': ['.webp'],
+    'application/pdf': ['.pdf']
+};
 
 // Configure storage
 const storage = multer.diskStorage({
@@ -22,12 +31,35 @@ const storage = multer.diskStorage({
     }
 });
 
+const isAllowedMimeType = (mimetype) => Object.prototype.hasOwnProperty.call(ALLOWED_UPLOAD_TYPES, mimetype);
+const hasAllowedExtension = (originalname, mimetype) => {
+    const ext = path.extname(originalname).toLowerCase();
+    const allowedExtensions = ALLOWED_UPLOAD_TYPES[mimetype] || [];
+    return allowedExtensions.includes(ext);
+};
+
+const handleUploadError = (error, res) => {
+    if (error instanceof multer.MulterError) {
+        if (error.code === 'LIMIT_FILE_SIZE') {
+            return res.status(400).json({ success: false, message: 'File must be 5MB or smaller' });
+        }
+
+        return res.status(400).json({ success: false, message: error.message || 'Upload failed' });
+    }
+
+    if (error) {
+        return res.status(400).json({ success: false, message: error.message || 'Invalid upload' });
+    }
+
+    return null;
+};
+
 // File filter
 const fileFilter = (req, file, cb) => {
-    // Accept images and PDFs
-    if (!file.originalname.match(/\.(jpg|jpeg|png|gif|webp|pdf)$/i)) {
-        return cb(new Error('Only image and PDF files are allowed!'), false);
+    if (!isAllowedMimeType(file.mimetype) || !hasAllowedExtension(file.originalname, file.mimetype)) {
+        return cb(new Error('Only JPG, PNG, GIF, WEBP, and PDF files are allowed'), false);
     }
+
     cb(null, true);
 };
 
@@ -38,55 +70,67 @@ const upload = multer({
 });
 
 // Single file upload
-router.post('/', upload.single('image'), (req, res) => {
-    try {
-        if (!req.file) {
-            return res.status(400).json({ success: false, message: 'No file uploaded' });
+router.post('/', protect, (req, res) => {
+    upload.single('image')(req, res, (error) => {
+        const handled = handleUploadError(error, res);
+        if (handled) {
+            return;
         }
 
-        // Return the URL to access the file
-        // Assuming server serves 'uploads' directory at /uploads
-        const fileUrl = `/uploads/${req.file.filename}`;
-
-        res.status(200).json({
-            success: true,
-            message: 'File uploaded successfully',
-            data: {
-                url: fileUrl,
-                filename: req.file.filename,
-                originalname: req.file.originalname,
-                size: req.file.size
+        try {
+            if (!req.file) {
+                return res.status(400).json({ success: false, message: 'No file uploaded' });
             }
-        });
-    } catch (error) {
-        console.error('Upload error:', error);
-        res.status(500).json({ success: false, message: 'Server error during upload' });
-    }
+
+            const fileUrl = `/uploads/${req.file.filename}`;
+
+            res.status(200).json({
+                success: true,
+                message: 'File uploaded successfully',
+                data: {
+                    url: fileUrl,
+                    filename: req.file.filename,
+                    originalname: req.file.originalname,
+                    size: req.file.size
+                }
+            });
+        } catch (uploadError) {
+            console.error('Upload error:', uploadError);
+            res.status(500).json({ success: false, message: 'Server error during upload' });
+        }
+    });
 });
 
 // Multiple files upload
-router.post('/multiple', upload.array('images', 10), (req, res) => {
-    try {
-        if (!req.files || req.files.length === 0) {
-            return res.status(400).json({ success: false, message: 'No files uploaded' });
+router.post('/multiple', protect, (req, res) => {
+    upload.array('images', 10)(req, res, (error) => {
+        const handled = handleUploadError(error, res);
+        if (handled) {
+            return;
         }
 
-        const files = req.files.map(file => ({
-            url: `/uploads/${file.filename}`,
-            filename: file.filename,
-            originalname: file.originalname,
-            size: file.size
-        }));
+        try {
+            if (!req.files || req.files.length === 0) {
+                return res.status(400).json({ success: false, message: 'No files uploaded' });
+            }
 
-        res.status(200).json({
-            success: true,
-            message: 'Files uploaded successfully',
-            data: files
-        });
-    } catch (error) {
-        console.error('Upload error:', error);
-        res.status(500).json({ success: false, message: 'Server error during upload' });
-    }
+            const files = req.files.map(file => ({
+                url: `/uploads/${file.filename}`,
+                filename: file.filename,
+                originalname: file.originalname,
+                size: file.size
+            }));
+
+            res.status(200).json({
+                success: true,
+                message: 'Files uploaded successfully',
+                data: files
+            });
+        } catch (uploadError) {
+            console.error('Upload error:', uploadError);
+            res.status(500).json({ success: false, message: 'Server error during upload' });
+        }
+    });
 });
 
 module.exports = router;

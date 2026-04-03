@@ -190,7 +190,7 @@ export function StudentSettingsPage({
       [key]: !prev[key]
     }));
   };
-  const handlePasswordUpdate = () => {
+  const handlePasswordUpdate = async () => {
     if (newPassword !== confirmPassword) {
       setPasswordError('New passwords do not match');
       return;
@@ -200,10 +200,19 @@ export function StudentSettingsPage({
       return;
     }
     setPasswordError('');
-    alert('Password updated successfully!');
-    setCurrentPassword('');
-    setNewPassword('');
-    setConfirmPassword('');
+    try {
+      const response = await usersAPI.changePassword({ currentPassword, newPassword });
+      if (response.success) {
+        alert('Password updated successfully!');
+        setCurrentPassword('');
+        setNewPassword('');
+        setConfirmPassword('');
+      } else {
+        setPasswordError(response.message || 'Failed to update password');
+      }
+    } catch {
+      setPasswordError('Failed to update password. Please check your current password.');
+    }
   };
 
   const handleDeleteAccount = async () => {

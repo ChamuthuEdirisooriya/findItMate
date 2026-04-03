@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { X, Search, MapPin, Filter, Users } from 'lucide-react';
+import { useState } from 'react';
+import { X, Search, MapPin, Users } from 'lucide-react';
 interface AllListingsModalProps {
   isOpen: boolean;
   onClose: () => void;
@@ -13,12 +13,13 @@ export function AllListingsModal({
   onSelectProperty
 }: AllListingsModalProps) {
   const [searchQuery, setSearchQuery] = useState('');
-  const [filterStatus, setFilterStatus] = useState('all');
+  const [filterStatus] = useState('all');
   if (!isOpen) return null;
   const filteredProperties = properties.filter((property) => {
+    const propertyLocation = property.locationLabel || property.location?.city || property.address || '';
     const matchesSearch =
     property.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-    property.location.toLowerCase().includes(searchQuery.toLowerCase());
+    propertyLocation.toLowerCase().includes(searchQuery.toLowerCase());
     const matchesStatus =
     filterStatus === 'all' ||
     property.status.toLowerCase() === filterStatus.toLowerCase();
@@ -68,6 +69,9 @@ export function AllListingsModal({
 
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
               {filteredProperties.map((property) =>
+              {
+                const propertyLocation = property.locationLabel || property.location?.city || property.address || '';
+                return (
             <div
               key={property.id}
               onClick={() => onSelectProperty(property)}
@@ -92,7 +96,7 @@ export function AllListingsModal({
                   <div className="p-5 flex-1 flex flex-col">
                     <div className="flex items-start gap-2 text-xs text-[#795548] mb-2">
                       <MapPin className="h-3 w-3 mt-0.5 flex-shrink-0" />
-                      <span className="line-clamp-1">{property.location}</span>
+                      <span className="line-clamp-1">{propertyLocation}</span>
                     </div>
                     <h3 className="font-bold text-[#3E2723] text-lg mb-2 line-clamp-1 group-hover:text-[#5D4037] transition-colors">
                       {property.name}
@@ -116,7 +120,8 @@ export function AllListingsModal({
                     </div>
                   </div>
                 </div>
-            )}
+                );
+              })}
             </div>
           }
         </div>

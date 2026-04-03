@@ -77,21 +77,24 @@ router.put('/:id', protect, async (req, res) => {
     try {
         const { status, resolution } = req.body;
 
-        const updateData = { status };
-        if (status === 'resolved') {
-            updateData.resolvedAt = new Date();
-            updateData.resolution = resolution;
-        }
-
-        const issue = await Issue.findByIdAndUpdate(
-            req.params.id,
-            updateData,
-            { new: true }
-        );
-
+        const issue = await Issue.findById(req.params.id);
         if (!issue) {
             return res.status(404).json({ success: false, message: 'Issue not found' });
         }
+
+        // Only the reporter or an admin can update an issue
+        const isReporter = issue.reporterId.equals(req.user._id);
+        const isAdmin = req.user.userType === 'admin';
+        if (!isReporter && !isAdmin) {
+            return res.status(403).json({ success: false, message: 'Not authorized to update this issue' });
+        }
+
+        issue.status = status;
+        if (status === 'resolved') {
+            issue.resolvedAt = new Date();
+            issue.resolution = resolution;
+        }
+        await issue.save();
 
         // Notify reporter
         await Notification.create({

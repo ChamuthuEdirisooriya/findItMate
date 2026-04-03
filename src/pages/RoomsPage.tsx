@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import { RoomCard } from '../components/RoomCard';
 import { Room } from '../types';
 import { propertiesAPI } from '../services/api';
+import { getImageUrl } from '../utils/image';
 import {
   Search,
   SlidersHorizontal,
@@ -42,11 +43,11 @@ export function RoomsPage({
     // Map homepage group size values to RoomsPage segmented control values
     if (initialGroupSize === 'Group (2+)') return '2';
     if (initialGroupSize === 'Solo') return 'solo';
-    return 'solo';
+    return '';
   });
   const [showFilters, setShowFilters] = useState(!!initialSearchQuery);
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
-  const [priceRange, setPriceRange] = useState([5000, 25000]);
+  const [priceRange, setPriceRange] = useState([0, 200000]);
   const [roomType, setRoomType] = useState('any');
   const [distance, setDistance] = useState('any');
 
@@ -56,6 +57,10 @@ export function RoomsPage({
   const [hasSearched, setHasSearched] = useState(false);
 
   const groupOptions: SegmentOption[] = [
+    {
+      value: '',
+      label: 'Any'
+    },
     {
       value: 'solo',
       label: 'Solo'
@@ -103,9 +108,9 @@ export function RoomsPage({
           type: prop.type,
           capacity: prop.capacity,
           amenities: prop.amenities || [],
-          image: prop.images?.[0] || '/uploads/default-property.png',
-          images: prop.images || [],
-          rating: prop.rating || 4.5,
+          image: getImageUrl(prop.images?.[0] || '/uploads/default-property.png'),
+          images: (prop.images || []).map((img: any) => getImageUrl(typeof img === 'string' ? img : img?.url)),
+          rating: Number(prop.rating ?? 0),
           reviews: prop.reviewCount || 0,
           available: prop.status === 'active',
           latitude: prop.location?.lat || 6.9023,
@@ -150,8 +155,8 @@ export function RoomsPage({
 
   const clearFilters = () => {
     setSearchQuery('');
-    setGroupSize('solo');
-    setPriceRange([5000, 25000]);
+    setGroupSize('');
+    setPriceRange([0, 200000]);
     setRoomType('any');
     setDistance('any');
     setHasSearched(false);
@@ -300,8 +305,8 @@ export function RoomsPage({
                   </label>
                   <input
                     type="range"
-                    min="5000"
-                    max="25000"
+                    min="0"
+                    max="200000"
                     step="1000"
                     value={priceRange[1]}
                     onChange={(e) =>

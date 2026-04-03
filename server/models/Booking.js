@@ -21,7 +21,13 @@ const bookingSchema = new mongoose.Schema({
         required: true
     },
     checkOut: {
-        type: Date
+        type: Date,
+        validate: {
+            validator: function (value) {
+                return !value || !this.checkIn || value > this.checkIn;
+            },
+            message: 'Check-out date must be after check-in date'
+        }
     },
     guests: {
         type: Number,
